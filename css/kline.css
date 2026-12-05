@@ -1,0 +1,258 @@
+/* ========= K线页（#/kline/:symbol）—— 手机优先 =========
+ * 色值一律走 style.css 的变量：--up 红涨 / --down 绿跌 / --accent 金
+ */
+
+.kl {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  padding-top: env(safe-area-inset-top);
+  -webkit-tap-highlight-color: transparent;
+  overflow-y: auto;   /* 兜底：极矮视口（横屏）时顶栏/头部可滚 */
+}
+
+.kl .hidden { display: none !important; }
+
+/* 桌面宽屏：收成居中的手机宽度，与行情页一致 */
+@media (min-width: 720px) {
+  .kl {
+    width: 100%;
+    max-width: 520px;
+    margin: 0 auto;
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+  }
+}
+
+/* ---------- 顶栏 ---------- */
+
+.kl-top {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 48px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.kl-back {
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: none;
+  border: 0;
+  color: var(--text);
+  cursor: pointer;
+}
+.kl-back:active { opacity: 0.6; }
+
+.kl-sym { font-size: 16px; font-weight: 700; }
+.kl-sym-quote { color: var(--text-dim); font-weight: 400; font-size: 13px; }
+
+.kl-star {
+  margin-left: auto;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  background: none;
+  border: 0;
+  color: var(--text-dim);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.kl-star.on { color: var(--accent); }
+
+/* ---------- 价格头部 ---------- */
+
+.kl-head { flex-shrink: 0; padding: 10px 14px 4px; }
+
+.kl-price-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.kl-price {
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.kl-price.up { color: var(--up); }
+.kl-price.down { color: var(--down); }
+
+.kl-pct {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.kl-pct.up { color: var(--up); background: rgba(246, 70, 93, 0.12); }
+.kl-pct.down { color: var(--down); background: rgba(14, 203, 129, 0.12); }
+.kl-pct.dim { color: var(--text-dim); background: var(--panel); }
+
+.kl-cny {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 24h 统计 ---------- */
+
+.kl-stats {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  padding: 6px 14px 8px;
+}
+
+.kl-stat label {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 10px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.kl-stat span {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 周期条 ---------- */
+
+.kl-itvs {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.kl-itv {
+  background: none;
+  border: 0;
+  padding: 9px 8px;
+  color: var(--text-dim);
+  font-size: 13px;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.kl-itv:active { color: var(--text); }
+.kl-itv.active { color: var(--accent); font-weight: 600; }
+
+.kl-more {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.kl-caret { font-size: 10px; }
+
+.kl-more-mask {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 30;
+  background: transparent;
+}
+
+.kl-more-pop {
+  position: absolute;
+  top: 100%;
+  right: 8px;
+  z-index: 31;
+  min-width: 96px;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+
+.kl-itv-pop {
+  background: none;
+  border: 0;
+  padding: 10px 16px;
+  color: var(--text);
+  font-size: 13px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.kl-itv-pop:active { background: #1a2029; }
+.kl-itv-pop.active { color: var(--accent); }
+
+/* ---------- 图表区 ---------- */
+
+.kl-chart-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 220px;
+  /* 图表手势（平移/双指缩放）完全交给 lightweight-charts，页面不在图表区滚动 */
+  touch-action: none;
+}
+
+.kl-chart {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+}
+
+/* 加载 / 错误 覆盖层 */
+
+.kl-veil {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: var(--bg);
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.kl-err-title {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.kl-retry {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 6px 22px;
+  color: var(--accent);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.kl-retry:active { background: #1a2029; }
