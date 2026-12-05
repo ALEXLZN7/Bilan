@@ -104,8 +104,9 @@
     STORE.set('indicatorCfg', { main: s.cfg.main, subs: s.cfg.subs.slice() });
   }
 
-  /* 指标值格式：价格族走 fmtPrice，OBV 压缩，其余自适应小数 */
-  var PRICE_LG = /^(MA|EMA|BOLL|SAR|AVL|VWAP|ATR)/;
+  /* 指标值格式：价格族走 fmtPrice，OBV 压缩，其余自适应小数
+   * 'MA(' 带括号起步，避免误匹配副图 'MACD'（其值走自适应小数） */
+  var PRICE_LG = /^(MA\(|EMA|BOLL|SAR|AVL|VWAP|ATR)/;
   function fmtIndVal(label, v) {
     if (v == null || !isFinite(v)) return '--';
     if (label === 'OBV') return FMT.fmtCompact(v);
@@ -599,6 +600,30 @@
 
   /* ---------- 指标计算 ---------- */
 
+  /* SAR 分段：calcSAR 输出连续值，翻转点不插 null；这里按「点相对收盘价的
+   * 位置」判定方向（sar < close 多头 / sar > close 空头），相邻两点方向翻转
+   * 时在边界插入 whitespace 点（只带 time、位于两根蜡烛中间时刻）——
+   * lightweight-charts 对 whitespace 不连线，翻转处即断线分段，消除竖直跳线；
+   * 两个数据点都保留，末尾最新点原值不动，WS 尾点 update 不受影响。 */
+  function segmentSAR(arr, pts) {
+    if (!pts.length) return pts;
+    var out = [];
+    var prevDir = 0;   // 1 多头 / -1 空头 / 0 未知
+    var prevT = 0;
+    for (var i = 0; i < pts.length; i++) {
+      var p = pts[i];
+      if (p.value == null || !arr[i]) { out.push(p); prevDir = 0; continue; }
+      var dir = p.value < arr[i].close ? 1 : -1;
+      if (prevDir !== 0 && dir !== prevDir) {
+        out.push({ time: Math.floor((prevT + p.time) / 2) });   // whitespace 断口
+      }
+      out.push(p);
+      prevDir = dir;
+      prevT = p.time;
+    }
+    return out;
+  }
+
   /* 主图线组：[{ label, color, pts }] */
   function computeMain(main, arr) {
     if (!IND || !arr.length) return [];
@@ -623,7 +648,7 @@
           { label: 'BOLL(LOW)', color: C_PURPLE, pts: b.lower }
         ];
       }
-      case 'SAR': return [{ label: 'SAR', color: C_WHITE, pts: IND.calcSAR(arr) }];
+      case 'SAR': return [{ label: 'SAR', color: C_WHITE, pts: segmentSAR(arr, IND.calcSAR(arr)) }];
       case 'AVL': return [{ label: 'AVL', color: C_YELLOW, pts: IND.calcVWAP(arr) }];
       case 'VWAP': return [{ label: 'VWAP', color: C_PURPLE, pts: rollingVWAP(arr, VWAP_WINDOW) }];
     }
@@ -696,7 +721,9 @@
     return { lines: [], hist: null };
   }
 
-  /* 全量 setData（过滤 null，v5 不收空值点）/ 增量 update 尾点；hist 柱逐点着色 */
+  /* 全量 setData：null 值点转 whitespace（只带 time）——v5 不收 null，
+   * 直接丢弃会把「断口」两侧的点重新连成线；whitespace 不画线且保持时间轴，
+   * 指标窗口未满的前段与 SAR 分段断口都靠它分段。增量 update 尾点；hist 柱逐点着色 */
   function fillSeries(series, pts, full, isHist) {
     if (!series || !pts) return;
     var i, p;
@@ -704,7 +731,10 @@
       var out = [];
       for (i = 0; i < pts.length; i++) {
         p = pts[i];
-        if (p.value == null || !isFinite(p.value)) continue;
+        if (p.value == null || !isFinite(p.value)) {
+          out.push({ time: p.time });   // whitespace：不画线
+          continue;
+        }
         out.push(isHist
           ? { time: p.time, value: p.value, color: p.value >= 0 ? UP_BAR : DOWN_BAR }
           : p);
@@ -984,7 +1014,8 @@
     }
   }
 
-  /* 把内存 candles 全量铺到图表（蜡烛 + VOL + 全部激活指标） */
+  /* 把内存 candles 全量铺到图表（蜡烛 + VOL + 全部激活指标）
+   * keepRange：配置重建时恢复用户视区；null（首帧/切周期）才 fitContent */
   function applyData() {
     var s = state;
     if (!s || !s.chart || !s.candleSeries) return;
@@ -999,7 +1030,14 @@
     s.candleSeries.setData(bars);
     s.volSeries.setData(vols);
     updateIndicators(true);
-    s.chart.timeScale().fitContent();
+
+    var ts = s.chart.timeScale();
+    if (s.keepRange) {
+      try { ts.setVisibleLogicalRange(s.keepRange); } catch (e) { ts.fitContent(); }
+      s.keepRange = null;
+    } else {
+      ts.fitContent();
+    }
     layoutSubLegend();
   }
 
@@ -1059,6 +1097,7 @@
     API.closeWS();
     removeChart();
     s.candles = [];
+    s.keepRange = null;   // 切周期数据全换，恢复首帧 fitContent 语义
     s.phase = 'loading';
     s.lastPrice = null;
     s.t24 = null;
@@ -1068,11 +1107,17 @@
     load24h();
   }
 
-  /* 指标配置变化：同数据原地重建图表（不关 WS、不重拉网络），配置即存即渲染 */
+  /* 指标配置变化：同数据原地重建图表（不关 WS、不重拉网络），配置即存即渲染；
+   * 重建前先存用户可见范围，applyData 时恢复（fitContent 只留给首帧） */
   function rebuildChart() {
     var s = state;
     if (!s || !s.alive || !s.chart) return;
+    var keepRange = null;
+    if (s.candleSeries) {
+      try { keepRange = s.chart.timeScale().getVisibleLogicalRange(); } catch (e) { keepRange = null; }
+    }
     removeChart();
+    s.keepRange = keepRange;
     initChart();
     if (s.phase === 'ready') applyData();
   }
@@ -1161,6 +1206,7 @@
       wsDropped: false,
       statsTimer: null,
       cfg: readCfg(),
+      keepRange: null,
       chart: null, candleSeries: null, volSeries: null, vwapSeries: null,
       mainSeries: [], subMap: {}, subPaneOf: {}, subLegendRows: [],
       ro: null,
