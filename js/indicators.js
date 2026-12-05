@@ -422,6 +422,31 @@
     return mk(k, out);
   }
 
+  /* ---------------- 区间涨跌幅（涨跌统计条） ---------------- */
+
+  /* calcPeriodChange(dailyKlines, days) -> { time, value }
+   * days：0=今日（ref=昨收，即倒数第二根日线收盘）；7/30/90/180/365=N 根前收盘。
+   * value = (last - ref) / ref（小数涨幅，如 -0.1281），time = 最后一根 bar 时间。
+   * 数据不足 / ref 无效 / 非法 days → value 为 null（永不 NaN/Infinity） */
+  function calcPeriodChange(k, days) {
+    var arr = klines(k);
+    var last = arr.length ? arr[arr.length - 1] : null;
+    var out = { time: last ? last.time : null, value: null };
+
+    if (!last) return out;
+    if (typeof days !== 'number' || !isFinite(days) || days < 0 || Math.floor(days) !== days) return out;
+
+    var refIdx = days === 0 ? arr.length - 2 : arr.length - 1 - days;
+    if (refIdx < 0) return out;
+
+    var lastClose = num(last.close);
+    var refClose = num(arr[refIdx].close);
+    if (lastClose === null || refClose === null || refClose === 0) return out;
+
+    out.value = (lastClose - refClose) / refClose;
+    return out;
+  }
+
   /* ---------------- 导出（浏览器 globalThis / node module.exports 双模式） ---------------- */
 
   var IND = {
@@ -437,7 +462,8 @@
     calcWR: calcWR,
     calcStochRSI: calcStochRSI,
     calcATR: calcATR,
-    calcCCI: calcCCI
+    calcCCI: calcCCI,
+    calcPeriodChange: calcPeriodChange
   };
 
   global.IND = IND;

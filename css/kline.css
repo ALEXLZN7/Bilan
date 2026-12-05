@@ -454,3 +454,43 @@
 .kl-chip.locked { opacity: 0.85; cursor: default; }
 .kl-chip.full { opacity: 0.4; cursor: default; }
 .kl-chip.full:active { transform: none; }
+
+/* ---------- 涨跌统计条（今日 | 7天 | 30天 | 90天 | 180天 | 1年） ---------- */
+
+.kl-pchg {
+  flex-shrink: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.kl-pchg::-webkit-scrollbar { display: none; }
+
+/* 六项平铺满宽；极窄屏放不下时横向滚动 */
+.kl-pchg-item {
+  flex: 1 0 auto;
+  min-width: 52px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.kl-pchg-item label {
+  font-size: 10px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.kl-pchg-val {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.kl-pchg-val.up { color: var(--up); }
+.kl-pchg-val.down { color: var(--down); }
+.kl-pchg-val.dim { color: var(--text-dim); }

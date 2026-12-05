@@ -10,6 +10,7 @@
  *
  * 数据：
  *   API.fetchKlines(sym, itv, 500)   首屏 500 根；失败进错误态可重试
+ *   API.fetchKlines(sym, '1d', 366)  涨跌统计条日线（今日~1年六档），一次拉取，会话内静态
  *   API.fetch24hr(sym)               24h 高/低/量/额（头部统计行），30s 定时刷新
  *   API.openWS([sym@kline_itv])      增量更新最后一根蜡烛 + 头部现价（重连退避在 api.js）；
  *                                    断线重连成功后整段重拉，避免漏根蜡烛残留旧图
@@ -73,6 +74,16 @@
   var IS_MAIN = {};
   MAIN_INTERVALS.concat(MORE_INTERVALS).forEach(function (m) { ITV_LABEL[m.itv] = m.label; });
   MAIN_INTERVALS.forEach(function (m) { IS_MAIN[m.itv] = true; });
+
+  /* 涨跌统计条六档：今日随 WS 现价 vs 昨收实时刷，其余按日线数据会话内静态 */
+  var PCHG_DAYS = [
+    { days: 0, label: '今日' },
+    { days: 7, label: '7天' },
+    { days: 30, label: '30天' },
+    { days: 90, label: '90天' },
+    { days: 180, label: '180天' },
+    { days: 365, label: '1年' }
+  ];
 
   /* ---------- 指标定义 ---------- */
 
@@ -279,6 +290,18 @@
     chartWrap.appendChild(s.loadingEl);
     chartWrap.appendChild(s.errorEl);
 
+    /* 涨跌统计条：今日 | 7天 | 30天 | 90天 | 180天 | 1年（横向可滚，页面最后一个流内元素） */
+    var pchg = el('div', 'kl-pchg');
+    s.pchgEls = {};
+    PCHG_DAYS.forEach(function (m) {
+      var item = el('div', 'kl-pchg-item');
+      item.appendChild(el('label', '', m.label));
+      var val = el('span', 'kl-pchg-val dim', '--');
+      item.appendChild(val);
+      s.pchgEls[m.days] = val;
+      pchg.appendChild(item);
+    });
+
     /* 指标设置底部弹层 + 遮罩 */
     s.sheetMask = el('div', 'kl-sheet-mask hidden');
     s.sheetMask.addEventListener('click', closeSheet);
@@ -315,6 +338,7 @@
     wrap.appendChild(s.indBar);
     wrap.appendChild(s.moreMask);
     wrap.appendChild(chartWrap);
+    wrap.appendChild(pchg);
     wrap.appendChild(s.sheetMask);
     wrap.appendChild(s.sheet);
     root.appendChild(wrap);
@@ -415,6 +439,7 @@
     var prev = s.lastPrice;
     s.lastPrice = price;
     s.priceEl.textContent = FMT.fmtPrice(price);
+    paintTodayChange(price);   // 今日档随现价跳动（WS tick / REST 首价都走这里）
 
     // 颜色：有前值按跳动方向；首帧按 24h 涨跌
     var dirCls = '';
@@ -517,6 +542,58 @@
       if (state !== s || !s.alive) return;
       s.cnyRate = 0;
       s.cnyEl.classList.add('hidden');   // 拉不到汇率：隐藏折算行，不报错
+    });
+  }
+
+  /* ---------- 涨跌统计条（今日 | 7天 | 30天 | 90天 | 180天 | 1年） ---------- */
+
+  /* 涨跌配色：>0 --up / <0 --down / ==0 或无值 中性 dim */
+  function paintPchgVal(span, frac) {
+    if (frac == null || !isFinite(frac)) {
+      span.textContent = '--';
+      span.className = 'kl-pchg-val dim';
+      return;
+    }
+    span.textContent = FMT.fmtPct(frac * 100);
+    span.className = 'kl-pchg-val ' + (frac > 0 ? 'up' : frac < 0 ? 'down' : 'dim');
+  }
+
+  /* 今日档：现价 vs 昨收，即到即刷，不重拉日线 */
+  function paintTodayChange(price) {
+    var s = state;
+    if (!s || !s.alive || !s.pchgEls) return;
+    if (!(price > 0) || !(s.prevDailyClose > 0)) return;
+    paintPchgVal(s.pchgEls[0], (price - s.prevDailyClose) / s.prevDailyClose);
+  }
+
+  /* 六档全量落 DOM：7天~1年 算自日线；今日优先现价，现价未到先用日线自身首尾 */
+  function paintPeriodChanges() {
+    var s = state;
+    if (!s || !s.alive || !s.pchgEls || !s.dailyKlines || !IND) return;
+    for (var i = 1; i < PCHG_DAYS.length; i++) {
+      var m = PCHG_DAYS[i];
+      paintPchgVal(s.pchgEls[m.days], IND.calcPeriodChange(s.dailyKlines, m.days).value);
+    }
+    if (s.prevDailyClose > 0 && s.lastPrice != null) paintTodayChange(s.lastPrice);
+    else paintPchgVal(s.pchgEls[0], IND.calcPeriodChange(s.dailyKlines, 0).value);
+  }
+
+  /* 日线拉一次（366 根）供六档统计；只依赖 symbol，切周期/改指标不重拉。
+   * 慢响应守卫：切币后旧 1d 数据不得写进新页面 */
+  function loadPeriodChanges() {
+    var s = state;
+    if (!s || !s.alive) return;
+    var sym = s.symbol;
+    API.fetchKlines(sym, '1d', 366).then(function (data) {
+      if (state !== s || !s.alive || s.symbol !== sym) return;
+      var bars = data && data.candles ? data.candles : [];
+      if (!bars.length) return;
+      s.dailyKlines = bars;
+      var prev = bars.length >= 2 ? bars[bars.length - 2].close : null;
+      s.prevDailyClose = (isFinite(prev) && prev > 0) ? prev : null;
+      paintPeriodChanges();
+    }).catch(function () {
+      /* 统计条保持 '--'，不影响主图 */
     });
   }
 
@@ -1205,6 +1282,7 @@
       cnyRate: 0,
       wsDropped: false,
       statsTimer: null,
+      pchgEls: null, dailyKlines: null, prevDailyClose: null,
       cfg: readCfg(),
       keepRange: null,
       chart: null, candleSeries: null, volSeries: null, vwapSeries: null,
@@ -1230,6 +1308,7 @@
     initChart();
     loadKlines();
     load24h();
+    loadPeriodChanges();
     startStatsTimer();
   }
 
@@ -1238,6 +1317,9 @@
     if (!s) return;
     s.alive = false;
     if (s.statsTimer) { clearInterval(s.statsTimer); s.statsTimer = null; }
+    s.dailyKlines = null;       // 1d 统计数据随实例丢弃（在途 fetch 被 state!==s 守卫挡下）
+    s.prevDailyClose = null;
+    s.pchgEls = null;
     if (s.ro) { try { s.ro.disconnect(); } catch (e) { /* 忽略 */ } s.ro = null; }
     if (typeof API.closeWS === 'function') API.closeWS();
     removeChart();

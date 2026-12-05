@@ -273,11 +273,85 @@ test('calcStochRSI(14/14/3/3) 落在 0..100，形状 {k,d}', () => {
   }
 });
 
+/* ---------- calcPeriodChange（涨跌统计条） ---------- */
+
+test('calcPeriodChange 六档手算值', () => {
+  // 9 根日线：closes 90..97，最后一根 110
+  const closes = [90, 91, 92, 93, 94, 95, 96, 97, 110];
+  const k = barsFromCloses(closes);
+
+  // days=7：ref = 7 根前收盘 closes[8-7]=91 → (110-91)/91
+  const r7 = IND.calcPeriodChange(k, 7);
+  assert.strictEqual(r7.time, k[8].time);
+  assert.ok(Math.abs(r7.value - (110 - 91) / 91) < 1e-12, 'days=7 value');
+  assert.ok(r7.value > 0);
+
+  // days=0（今日）：ref = 昨收 closes[7]=97 → (110-97)/97
+  const r0 = IND.calcPeriodChange(k, 0);
+  assert.strictEqual(r0.time, k[8].time);
+  assert.ok(Math.abs(r0.value - (110 - 97) / 97) < 1e-12, 'days=0 vs 昨收');
+
+  // days=30：40 根 100..139，ref = closes[39-30]=109 → (139-109)/109
+  const k30 = barsFromCloses(Array.from({ length: 40 }, (_, i) => 100 + i));
+  const r30 = IND.calcPeriodChange(k30, 30);
+  assert.ok(Math.abs(r30.value - 30 / 109) < 1e-12, 'days=30 value');
+
+  // 366 根 1..366：365/180/90/30 各档 ref = closes[len-1-days]
+  const kY = barsFromCloses(Array.from({ length: 366 }, (_, i) => i + 1));
+  const cases = [[365, 365 / 1], [180, 180 / 186], [90, 90 / 276], [30, 30 / 336]];
+  for (const [days, expect] of cases) {
+    const r = IND.calcPeriodChange(kY, days);
+    assert.ok(Math.abs(r.value - expect) < 1e-12, `days=${days} value`);
+    assert.strictEqual(r.time, kY[365].time, `days=${days} time=last bar`);
+  }
+
+  // 横盘 → 0（==0 走中性色档的判定依据）
+  const flat = IND.calcPeriodChange(barsFromCloses(Array.from({ length: 40 }, () => 50)), 7);
+  assert.strictEqual(flat.value, 0);
+
+  // 跌：(90-100)/100 = -0.1
+  const down = IND.calcPeriodChange(barsFromCloses([100, 100, 100, 90]), 0);
+  assert.ok(Math.abs(down.value + 0.1) < 1e-12, 'days=0 down');
+  assert.ok(down.value < 0);
+});
+
+test('calcPeriodChange 数据不足/非法输入 → value=null，无 NaN/Infinity', () => {
+  // 5 根日线不够 7 天档：value=null，time 仍指向最后一根
+  const short = IND.calcPeriodChange(barsFromCloses([10, 11, 12, 13, 14]), 7);
+  assert.strictEqual(short.value, null);
+  assert.strictEqual(short.time, 1600000000 + 4 * 86400);
+
+  // 1 根日线没有昨收 → 今日档 null
+  assert.strictEqual(IND.calcPeriodChange(barsFromCloses([10]), 0).value, null);
+
+  // 空数组 / 非数组
+  assert.deepStrictEqual(IND.calcPeriodChange([], 7), { time: null, value: null });
+  assert.strictEqual(IND.calcPeriodChange(null, 7).value, null);
+  assert.strictEqual(IND.calcPeriodChange(undefined, 30).value, null);
+
+  // ref=0：除零防护，不产生 NaN/Infinity
+  assert.strictEqual(IND.calcPeriodChange(barsFromCloses([0, 10]), 0).value, null);
+
+  // 非法 days：负数 / 非整数 / 非数字
+  const k = barsFromCloses([10, 11, 12]);
+  assert.strictEqual(IND.calcPeriodChange(k, -1).value, null);
+  assert.strictEqual(IND.calcPeriodChange(k, 1.5).value, null);
+  assert.strictEqual(IND.calcPeriodChange(k, '7').value, null);
+
+  // 全档位长序列：无 NaN/Infinity
+  const long = barsFromCloses(Array.from({ length: 400 }, (_, i) => 100 + 10 * Math.sin(i / 6)));
+  for (const days of [0, 7, 30, 90, 180, 365]) {
+    const r = IND.calcPeriodChange(long, days);
+    assert.ok(r.value === null || Number.isFinite(r.value), `days=${days} non-finite`);
+  }
+});
+
 /* ---------- 契约 / 双模式 ---------- */
 
-test('导出 13 个指标；浏览器环境下挂到 globalThis.IND', () => {
+test('导出 14 个指标；浏览器环境下挂到 globalThis.IND', () => {
   const keys = ['calcMA', 'calcEMA', 'calcBOLL', 'calcSAR', 'calcVWAP', 'calcMACD',
-    'calcRSI', 'calcKDJ', 'calcOBV', 'calcWR', 'calcStochRSI', 'calcATR', 'calcCCI'];
+    'calcRSI', 'calcKDJ', 'calcOBV', 'calcWR', 'calcStochRSI', 'calcATR', 'calcCCI',
+    'calcPeriodChange'];
   assert.deepStrictEqual(Object.keys(IND).sort(), keys.slice().sort());
 
   const fs = require('node:fs');
