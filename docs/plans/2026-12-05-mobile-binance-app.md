@@ -20,7 +20,7 @@
 - lightweight-charts v5 API：`chart.addSeries(CandlestickSeries/HistogramSeries/LineSeries, opts, paneIndex)`；time 用秒
 - 副图窗格上限 4（不含 VOL）
 - 分时 = 1m K 线 + 均价线（逐点 sum(amount)/sum(volume)）
-- 测试命令一律 `node --test tests/`（在项目根执行）
+- 测试命令一律 `node --test`（裸命令；Node 26 下 `node --test tests/` 目录参数不再展开）
 - 涨跌统计条周期固定：今日 / 7天 / 30天 / 90天 / 180天 / 1年
 
 ## Review Focus
