@@ -24,3 +24,6 @@ android/android/.idea/
 
 # 正式签名密钥（私钥，严禁入库）
 android/release.keystore
+
+# 构建日志
+*.log
