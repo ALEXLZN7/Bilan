@@ -1489,6 +1489,9 @@
 
     var sym = String((params && params.symbol) || 'BTCUSDT').toUpperCase();
 
+    // 记住最近进过 K 线的币种：行情页「数据」入口默认落到它
+    if (STORE && typeof STORE.set === 'function') STORE.set('lastSymbol', sym);
+
     state = {
       alive: true,
       symbol: sym,
