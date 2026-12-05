@@ -220,8 +220,8 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.mk-pct.up { color: var(--up); background: rgba(246, 70, 93, 0.12); }
-.mk-pct.down { color: var(--down); background: rgba(14, 203, 129, 0.12); }
+.mk-pct.up { color: var(--up); background: var(--up-bg); }
+.mk-pct.down { color: var(--down); background: var(--down-bg); }
 .mk-pct.dim { color: var(--text-dim); }
 
 /* ---------- 骨架屏 ---------- */

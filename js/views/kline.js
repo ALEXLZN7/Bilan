@@ -17,6 +17,7 @@
  *   IND.*                            主图/副图指标计算（js/indicators.js）
  *   STORE('indicatorCfg')            指标配置 { main, subs }，即存即渲染全局生效
  *   STORE('watchlist')               自选星标增删
+ *   schemechange 事件                设置页切涨跌色后通知本页重建图表（canvas 色换方案）
  *
  * 指标：
  *   主图单选 MA/EMA/BOLL/SAR/AVL/VWAP → pane0 线组；图上方币安样式值域标签（颜色随线）
@@ -50,6 +51,28 @@
   var C_YELLOW = '#F0B90B';
   var C_WHITE = '#EAECEF';
   var C_PURPLE = '#B37FEB';
+
+  /* ---------- 涨跌色方案（值唯一定义在 settings.js 的 ColorScheme） ---------- */
+
+  /* 设置页切色后派发 schemechange 事件：canvas 配色认不到 CSS 变量，
+   * 必须整图重建（rebuildChart）才能换色；进入本页时也先按存储方案取色再建图。 */
+  function applyScheme() {
+    var cs = global.ColorScheme;
+    if (!cs || typeof cs.get !== 'function') return;
+    var c = cs.get();
+    if (!c || !c.up || !c.down) return;
+    UP_COLOR = c.up;
+    DOWN_COLOR = c.down;
+    UP_BAR = rgba(UP_COLOR, 0.5);
+    DOWN_BAR = rgba(DOWN_COLOR, 0.5);
+  }
+
+  function onSchemeChange() {
+    var s = state;
+    if (!s || !s.alive) return;
+    applyScheme();
+    rebuildChart();   // 同指标配置变化路径：保留视区原地重建，不重拉网络
+  }
 
   var CNY_KEY = 'cnyRate';
   var CNY_TTL = 60 * 60 * 1000;
@@ -295,7 +318,7 @@
     s.pchgEls = {};
     PCHG_DAYS.forEach(function (m) {
       var item = el('div', 'kl-pchg-item');
-      item.appendChild(el('label', '', m.label));
+      item.appendChild(el('span', 'kl-pchg-name', m.label));
       var val = el('span', 'kl-pchg-val dim', '--');
       item.appendChild(val);
       s.pchgEls[m.days] = val;
@@ -1292,6 +1315,9 @@
       sheet: null, sheetMask: null, mainGroup: null, subGroup: null, subCount: null
     };
 
+    global.addEventListener('schemechange', onSchemeChange);
+    applyScheme();   // 上次会话切过色：进页面先按存储方案取色再建图
+
     buildShell(root);
     paintTitle();
     paintIntervalBar();
@@ -1316,6 +1342,7 @@
     var s = state;
     if (!s) return;
     s.alive = false;
+    global.removeEventListener('schemechange', onSchemeChange);
     if (s.statsTimer) { clearInterval(s.statsTimer); s.statsTimer = null; }
     s.dailyKlines = null;       // 1d 统计数据随实例丢弃（在途 fetch 被 state!==s 守卫挡下）
     s.prevDailyClose = null;

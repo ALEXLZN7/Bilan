@@ -8,6 +8,8 @@
   --text-dim: #848e9c;
   --up: #F6465D;    /* 红涨 */
   --down: #0ECB81;  /* 绿跌 */
+  --up-bg: rgba(246, 70, 93, 0.12);    /* 涨跌色淡底：随 --up/--down 一起被 ColorScheme 切换（settings.js） */
+  --down-bg: rgba(14, 203, 129, 0.12);
   --accent: #F0B90B;
 }
 

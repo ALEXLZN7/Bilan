@@ -11,6 +11,7 @@
  *   API.fetchTickers24h()           全市场 24h 一次拉取（1.9MB，内存缓存 60s，短时间重进不重拉）
  *   API.openWS(['!miniTicker@arr']) 每秒全市场推送；按 symbol 找行改文本，不整表重绘
  *   API.fetchPrices()               搜索用 symbol 全量（首次打开搜索时懒加载）
+ *   GET /exchangeInfo               USDT & TRADING 白名单（下架币过滤，24h localStorage 缓存）
  *   STORE('watchlist')              自选列表，星标增删即时写回
  *
  * 行数据形状：{ symbol, last, pct, quoteVolume }
@@ -25,8 +26,19 @@
 
   var CACHE_TTL = 60 * 1000;
 
+  /* exchangeInfo 白名单（下架币过滤）：USDT & TRADING 全集，localStorage 缓存 24h。
+   * 无缓存/过期：先按现有口径（价格>0）渲染全量，后台拉取成功后重过滤；
+   * 拉取失败静默沿用现有口径，会话内退避 5 分钟再试。 */
+  var EX_URL = 'https://data-api.binance.vision/api/v3/exchangeInfo';
+  var EX_KEY = 'tradingSymbols';
+  var EX_TTL = 24 * 60 * 60 * 1000;
+  var EX_RETRY_MS = 5 * 60 * 1000;
+
   var cache = { at: 0, map: null };   // 跨视图实例复用（返回列表页不必再拉 1.9MB）
   var symbolList = null;              // fetchPrices 结果，搜索用
+  var tradingSet = null;              // Set：可交易 USDT 交易对（exchangeInfo，会话内复用）
+  var tradingFetching = false;
+  var tradingFailAt = 0;
   var state = null;                   // 当前视图实例状态
 
   /* ---------- 小工具 ---------- */
@@ -36,6 +48,71 @@
   }
 
   function baseOf(sym) { return sym.replace(/USDT$/, ''); }
+
+  /* ---------- 下架币过滤（exchangeInfo 白名单） ---------- */
+
+  function readTradingCache() {
+    try {
+      var raw = global.localStorage ? global.localStorage.getItem(EX_KEY) : null;
+      if (!raw) return null;
+      var obj = JSON.parse(raw);
+      if (!obj || !Array.isArray(obj.symbols) || !(obj.ts > 0)) return null;
+      if (Date.now() - obj.ts > EX_TTL) return null;
+      var set = new Set();
+      for (var i = 0; i < obj.symbols.length; i++) {
+        if (obj.symbols[i]) set.add(obj.symbols[i]);
+      }
+      return set.size ? set : null;
+    } catch (e) {
+      return null;   // 缓存损坏按无缓存处理
+    }
+  }
+
+  function saveTradingCache(symbols) {
+    try {
+      if (global.localStorage) {
+        global.localStorage.setItem(EX_KEY, JSON.stringify({ ts: Date.now(), symbols: symbols }));
+      }
+    } catch (e) { /* 隐私模式 / 配额满：仅会话内生效 */ }
+  }
+
+  /* 命中缓存立即生效；未命中后台拉取（data-api 精简版实测 ~340KB），成功后重过滤当前列表与搜索 */
+  function ensureTradingSymbols() {
+    if (tradingSet || tradingFetching) return;
+    if (Date.now() - tradingFailAt < EX_RETRY_MS) return;
+
+    tradingSet = readTradingCache();
+    if (tradingSet) return;
+
+    tradingFetching = true;
+    fetch(EX_URL).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (d) {
+      tradingFetching = false;
+      var arr = [];
+      var syms = d && d.symbols ? d.symbols : [];
+      for (var i = 0; i < syms.length; i++) {
+        var m = syms[i];
+        if (m && m.quoteAsset === 'USDT' && m.status === 'TRADING' && m.symbol) arr.push(m.symbol);
+      }
+      if (!arr.length) return;   // 异常响应不用空集过滤，宁可保持现有口径
+      tradingSet = new Set(arr);
+      saveTradingCache(arr);
+      repaintForTrading();
+    }).catch(function () {
+      tradingFetching = false;
+      tradingFailAt = Date.now();   // 静默失败：沿用现有口径，退避后下次进入再试
+    });
+  }
+
+  /* 后台拉取成功：现货页签在看的列表重过滤；搜索面板开着则重跑搜索 */
+  function repaintForTrading() {
+    var s = state;
+    if (!s || !s.alive) return;
+    if (s.tab === 'spot') paint();
+    if (s.panel && !s.panel.classList.contains('hidden')) runSearch();
+  }
 
   function el(tag, cls, text) {
     var n = document.createElement(tag);
@@ -161,7 +238,9 @@
     }
     var arr = [];
     s.model.forEach(function (v, k) {
-      if (isUSDT(k) && v.last > 0) arr.push(k);   // 已下架/停牌（价格 0）不进行情列表
+      if (!isUSDT(k) || !(v.last > 0)) return;        // 已下架/停牌（价格 0）不进行情列表
+      if (tradingSet && !tradingSet.has(k)) return;   // exchangeInfo 白名单：剔除已下架杠杆代币等
+      arr.push(k);
     });
     if (s.sort === 'pct') {
       arr.sort(function (a, b) { return (s.model.get(b).pct || 0) - (s.model.get(a).pct || 0); });
@@ -200,7 +279,7 @@
 
     var price = el('div', 'mk-price', t ? FMT.fmtPrice(t.last) : '--');
     var pct = el('div', '', t ? FMT.fmtPct(t.pct) : '--');
-    pct.className = t ? 'mk-pct ' + (t.pct >= 0 ? 'up' : 'down') : 'mk-pct dim';
+    pct.className = t ? 'mk-pct ' + (t.pct > 0 ? 'up' : t.pct < 0 ? 'down' : 'dim') : 'mk-pct dim';
 
     row.appendChild(star);
     row.appendChild(name);
@@ -279,7 +358,7 @@
     var label = FMT.fmtPct(pct);
     if (rec.pctEl.textContent !== label) rec.pctEl.textContent = label;
 
-    var cls = 'mk-pct ' + (pct >= 0 ? 'up' : 'down');
+    var cls = 'mk-pct ' + (pct > 0 ? 'up' : pct < 0 ? 'down' : 'dim');
     if (rec.pctEl.className !== cls) rec.pctEl.className = cls;
   }
 
@@ -482,9 +561,10 @@
     var contains = [];
     for (var i = 0; i < src.length; i++) {
       var sym = src[i].symbol;
-      // 已下架/停牌交易对（价格 0）不出现在搜索结果
+      // 已下架/停牌交易对（价格 0）不出现在搜索结果；白名单同步剔除已下架币
       var price = s.model.has(sym) ? s.model.get(sym).last : src[i].price;
       if (!(price > 0)) continue;
+      if (tradingSet && !tradingSet.has(sym)) continue;
       var at = sym.indexOf(q);
       if (at < 0) continue;
       if (at === 0) starts.push(src[i]); else contains.push(src[i]);
@@ -542,6 +622,7 @@
       s.phase = 'ready';
     }
 
+    ensureTradingSymbols();   // 命中 24h 缓存首屏即过滤；未命中先全量渲染、拉取成功后重过滤
     buildShell(root);
     paint();
     loadTickers();

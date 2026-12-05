@@ -97,8 +97,8 @@
   border-radius: 4px;
   font-variant-numeric: tabular-nums;
 }
-.kl-pct.up { color: var(--up); background: rgba(246, 70, 93, 0.12); }
-.kl-pct.down { color: var(--down); background: rgba(14, 203, 129, 0.12); }
+.kl-pct.up { color: var(--up); background: var(--up-bg); }
+.kl-pct.down { color: var(--down); background: var(--down-bg); }
 .kl-pct.dim { color: var(--text-dim); background: var(--panel); }
 
 .kl-cny {
@@ -479,7 +479,7 @@
   gap: 2px;
 }
 
-.kl-pchg-item label {
+.kl-pchg-item .kl-pchg-name {
   font-size: 10px;
   color: var(--text-dim);
   white-space: nowrap;

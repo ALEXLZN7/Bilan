@@ -1,0 +1,221 @@
+/* ========= 设置页（#/settings）—— 手机优先 =========
+ * 色值一律走 style.css 的变量：--up / --down / --up-bg / --down-bg（后两个随涨跌色方案切换）
+ * 危险动作（删除 / 清空）用固定红 #F6465D，语义是"警示"而非"上涨"，不跟主题走
+ */
+
+.st {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  padding-top: env(safe-area-inset-top);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.st .hidden { display: none !important; }
+
+/* 桌面宽屏：收成居中的手机宽度，与行情页/K线页/数据页一致 */
+@media (min-width: 720px) {
+  .st {
+    width: 100%;
+    max-width: 520px;
+    margin: 0 auto;
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+  }
+}
+
+/* ---------- 顶栏 ---------- */
+
+.st-top {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 48px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.st-back {
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: none;
+  border: 0;
+  color: var(--text);
+  cursor: pointer;
+}
+.st-back:active { opacity: 0.6; }
+
+.st-title { font-size: 16px; font-weight: 700; }
+
+/* ---------- 分区 ---------- */
+
+.st-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.st-sec { padding: 4px 14px 16px; border-bottom: 1px solid var(--border); }
+.st-sec:last-child { border-bottom: 0; }
+
+.st-sec-title { padding: 12px 0 8px; font-size: 12px; color: var(--text-dim); }
+
+/* ---------- 通用设置行 ---------- */
+
+.st-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 14px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.st-row + .st-row { margin-top: 8px; }
+.st-row:active { border-color: #2b3139; }
+
+.st-row-info { flex: 1; min-width: 0; }
+.st-row-label { font-size: 14px; font-weight: 600; }
+.st-row-sub { margin-top: 2px; font-size: 11px; color: var(--text-dim); line-height: 1.5; }
+
+/* 选中态：金边 + 右侧 ✓ */
+.st-row .st-check {
+  flex-shrink: 0;
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 700;
+  visibility: hidden;
+}
+.st-row.selected { border-color: var(--accent); }
+.st-row.selected .st-check { visibility: visible; }
+
+/* ---------- ① 涨跌色：预览 chip 固定展示各方案自身的配色 ---------- */
+
+.st-preview { flex-shrink: 0; display: flex; gap: 6px; }
+
+.st-chip {
+  min-width: 58px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.st-row.st-scheme-red .st-chip.up   { color: #F6465D; background: rgba(246, 70, 93, 0.12); }
+.st-row.st-scheme-red .st-chip.down { color: #0ECB81; background: rgba(14, 203, 129, 0.12); }
+
+.st-row.st-scheme-green .st-chip.up   { color: #0ECB81; background: rgba(14, 203, 129, 0.12); }
+.st-row.st-scheme-green .st-chip.down { color: #F6465D; background: rgba(246, 70, 93, 0.12); }
+
+/* ---------- ② 自选管理 ---------- */
+
+.st-wl-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.st-wl-row + .st-wl-row { margin-top: 8px; }
+
+.st-wl-idx {
+  flex-shrink: 0;
+  width: 20px;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.st-wl-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.st-wl-name small { color: var(--text-dim); font-size: 11px; font-weight: 400; }
+
+.st-wl-ops { flex-shrink: 0; display: flex; gap: 6px; }
+
+.st-wl-btn {
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 13px;
+  font-family: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+.st-wl-btn:disabled { opacity: 0.3; cursor: default; }
+.st-wl-btn:not(:disabled):active { border-color: #2b3139; transform: scale(0.94); }
+.st-wl-del { color: #F6465D; }
+
+.st-wl-empty {
+  padding: 26px 12px;
+  background: var(--panel);
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  text-align: center;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.st-hint { margin-top: 10px; font-size: 11px; color: var(--text-dim); line-height: 1.6; }
+
+/* ---------- ③ 数据源说明 ---------- */
+
+.st-note { padding: 0 2px; }
+.st-note p { margin-bottom: 8px; font-size: 12px; color: var(--text-dim); line-height: 1.7; }
+.st-note strong { color: var(--text); font-weight: 600; }
+
+/* ---------- ④ 清空缓存 ---------- */
+
+.st-cache-row { cursor: default; }
+.st-cache-row:active { border-color: var(--border); }
+
+.st-danger {
+  flex-shrink: 0;
+  padding: 7px 14px;
+  background: none;
+  border: 1px solid #F6465D;
+  border-radius: 8px;
+  color: #F6465D;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+.st-danger:active { opacity: 0.85; }
+
+/* 待确认态：实心红 + 文案换"确认清空？"（settings.js），3 秒不点自动回退 */
+.st-danger.armed { background: #F6465D; color: #fff; }
