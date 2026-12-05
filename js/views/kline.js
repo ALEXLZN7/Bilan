@@ -1,6 +1,6 @@
 'use strict';
 
-/* ========= K线视图：#/kline/:symbol（价格头部 + 周期条 + 图表） =========
+/* ========= K线视图：#/kline/:symbol（价格头部 + 周期条 + 指标 + 图表） =========
  *
  * 契约（router.js）：
  *   ROUTE.register('kline', Views.kline)
@@ -13,8 +13,15 @@
  *   API.fetch24hr(sym)               24h 高/低/量/额（头部统计行），30s 定时刷新
  *   API.openWS([sym@kline_itv])      增量更新最后一根蜡烛 + 头部现价（重连退避在 api.js）；
  *                                    断线重连成功后整段重拉，避免漏根蜡烛残留旧图
- *   IND.calcVWAP                     分时（1m）均价线
+ *   IND.*                            主图/副图指标计算（js/indicators.js）
+ *   STORE('indicatorCfg')            指标配置 { main, subs }，即存即渲染全局生效
  *   STORE('watchlist')               自选星标增删
+ *
+ * 指标：
+ *   主图单选 MA/EMA/BOLL/SAR/AVL/VWAP → pane0 线组；图上方币安样式值域标签（颜色随线）
+ *   副图 VOL 固定 pane1；MACD/RSI/KDJ/OBV/WR/StochRSI/ATR/CCI 各占独立 pane（上限 4 个）
+ *   分时（1m）主图指标非 AVL/VWAP 时自动叠加 AVL 金色均价线（保留分时体验）
+ *   WS 增量：每 tick 重算激活指标并只 update 尾点；切周期/改配置整图重建后全量重算
  *
  * CNY 折算：open.er-api.com 汇率，localStorage 缓存 1 小时（key: cnyRate，存 {rate, ts}），
  *           失败 / 拉不到则隐藏折算行，绝不报错阻断页面。
@@ -37,6 +44,11 @@
   var UP_BAR = rgba(UP_COLOR, 0.5);
   var DOWN_BAR = rgba(DOWN_COLOR, 0.5);
   var VWAP_COLOR = '#F0B90B';   // 分时均价线：--accent 金
+
+  /* 币安指标配色：黄 / 白 / 紫 三色族 */
+  var C_YELLOW = '#F0B90B';
+  var C_WHITE = '#EAECEF';
+  var C_PURPLE = '#B37FEB';
 
   var CNY_KEY = 'cnyRate';
   var CNY_TTL = 60 * 60 * 1000;
@@ -61,6 +73,76 @@
   var IS_MAIN = {};
   MAIN_INTERVALS.concat(MORE_INTERVALS).forEach(function (m) { ITV_LABEL[m.itv] = m.label; });
   MAIN_INTERVALS.forEach(function (m) { IS_MAIN[m.itv] = true; });
+
+  /* ---------- 指标定义 ---------- */
+
+  var MAX_SUBS = 4;                       // 副图指标上限（不含固定的 VOL）
+  var MAIN_ORDER = ['MA', 'EMA', 'BOLL', 'SAR', 'AVL', 'VWAP'];
+  var SUB_ORDER = ['VOL', 'MACD', 'RSI', 'KDJ', 'OBV', 'WR', 'StochRSI', 'ATR', 'CCI'];
+  var VOL_PANE_H = 100;
+  var SUB_PANE_H = 80;
+  var VWAP_WINDOW = 20;                   // 主图 VWAP：滚动窗口均价
+
+  /* cfg.subs 形态：['VOL', ...勾选的副图]；VOL 恒在首位 */
+  function readCfg() {
+    var raw = (STORE && typeof STORE.get === 'function') ? STORE.get('indicatorCfg') : null;
+    var cfg = raw && typeof raw === 'object' ? raw : {};
+    var main = MAIN_ORDER.indexOf(cfg.main) >= 0 ? cfg.main : 'MA';
+    var subs = ['VOL'];
+    var list = Array.isArray(cfg.subs) ? cfg.subs : [];
+    for (var i = 0; i < list.length; i++) {
+      var k = list[i];
+      if (k === 'VOL' || SUB_ORDER.indexOf(k) < 0) continue;
+      if (subs.indexOf(k) < 0 && subs.length - 1 < MAX_SUBS) subs.push(k);
+    }
+    return { main: main, subs: subs };
+  }
+
+  function persistCfg() {
+    var s = state;
+    if (!s || !(STORE && typeof STORE.set === 'function')) return;
+    STORE.set('indicatorCfg', { main: s.cfg.main, subs: s.cfg.subs.slice() });
+  }
+
+  /* 指标值格式：价格族走 fmtPrice，OBV 压缩，其余自适应小数 */
+  var PRICE_LG = /^(MA|EMA|BOLL|SAR|AVL|VWAP|ATR)/;
+  function fmtIndVal(label, v) {
+    if (v == null || !isFinite(v)) return '--';
+    if (label === 'OBV') return FMT.fmtCompact(v);
+    if (PRICE_LG.test(label)) return FMT.fmtPrice(v);
+    var a = Math.abs(v);
+    if (a >= 1e9) return FMT.fmtCompact(v);
+    if (a >= 1) return v.toFixed(2);
+    if (a === 0) return '0.00';
+    return v.toFixed(4);
+  }
+
+  /* 滚动窗口 VWAP（主图 VWAP 用；窗口 [i-win+1, i] 的 Σ(pv)/Σ(v)） */
+  function rollingVWAP(arr, win) {
+    var pts = new Array(arr.length);
+    var pv = 0, v = 0;
+    for (var i = 0; i < arr.length; i++) {
+      var row = arr[i];
+      pv += row.volume * row.close;
+      v += row.volume;
+      if (i >= win) {
+        var old = arr[i - win];
+        pv -= old.volume * old.close;
+        v -= old.volume;
+      }
+      pts[i] = { time: row.time, value: i >= win - 1 && v > 0 ? pv / v : null };
+    }
+    return pts;
+  }
+
+  /* 取指标序列最后一个有效值（legend 用） */
+  function lastVal(pts) {
+    if (!pts || !pts.length) return null;
+    for (var i = pts.length - 1; i >= 0; i--) {
+      if (pts[i].value != null) return pts[i].value;
+    }
+    return null;
+  }
 
   var state = null;
   var cnyCache = null;   // { rate, ts } 会话内缓存（localStorage 为跨会话缓存）
@@ -168,10 +250,22 @@
     s.moreMask = el('div', 'kl-more-mask hidden');
     s.moreMask.addEventListener('click', closeMore);
 
+    /* 指标快切条：当前主图 + 副图指标 chips（金色），点击弹设置 */
+    s.indBar = el('div', 'kl-ind-bar');
+    s.indBar.setAttribute('role', 'button');
+    s.indBar.setAttribute('aria-label', '指标设置');
+    s.indBar.addEventListener('click', openSheet);
+
     /* 图表区：touch-action:none，手势由图表接管，页面滚动只在图表外生效 */
     var chartWrap = el('div', 'kl-chart-wrap');
     s.chartEl = el('div', 'kl-chart');
     chartWrap.appendChild(s.chartEl);
+
+    /* 指标值域标签：主图一行（absolute 顶部）+ 副图各行（absolute 按 pane 定位） */
+    s.legendEl = el('div', 'kl-legend');
+    s.subLegend = el('div', 'kl-sub-legend');
+    chartWrap.appendChild(s.subLegend);
+    chartWrap.appendChild(s.legendEl);
 
     s.loadingEl = el('div', 'kl-veil', '加载中…');
     s.errorEl = el('div', 'kl-veil hidden');
@@ -184,12 +278,44 @@
     chartWrap.appendChild(s.loadingEl);
     chartWrap.appendChild(s.errorEl);
 
+    /* 指标设置底部弹层 + 遮罩 */
+    s.sheetMask = el('div', 'kl-sheet-mask hidden');
+    s.sheetMask.addEventListener('click', closeSheet);
+    s.sheet = el('div', 'kl-sheet hidden');
+
+    var sheetHead = el('div', 'kl-sheet-head');
+    sheetHead.appendChild(el('div', 'kl-sheet-title', '指标设置'));
+    var sheetClose = el('button', 'kl-sheet-close', '✕');
+    sheetClose.type = 'button';
+    sheetClose.setAttribute('aria-label', '关闭');
+    sheetClose.addEventListener('click', closeSheet);
+    sheetHead.appendChild(sheetClose);
+
+    var sheetBody = el('div', 'kl-sheet-body');
+    sheetBody.appendChild(el('div', 'kl-sheet-sec', '主图（单选）'));
+    s.mainGroup = el('div', 'kl-chip-group');
+    sheetBody.appendChild(s.mainGroup);
+
+    var subRow = el('div', 'kl-sheet-sec-row');
+    subRow.appendChild(el('div', 'kl-sheet-sec', '副图（多选）'));
+    s.subCount = el('div', 'kl-sheet-count', '0/' + MAX_SUBS);
+    subRow.appendChild(s.subCount);
+    sheetBody.appendChild(subRow);
+    s.subGroup = el('div', 'kl-chip-group kl-sub-group');
+    sheetBody.appendChild(s.subGroup);
+
+    s.sheet.appendChild(sheetHead);
+    s.sheet.appendChild(sheetBody);
+
     wrap.appendChild(top);
     wrap.appendChild(head);
     wrap.appendChild(stats);
     wrap.appendChild(bar);
+    wrap.appendChild(s.indBar);
     wrap.appendChild(s.moreMask);
     wrap.appendChild(chartWrap);
+    wrap.appendChild(s.sheetMask);
+    wrap.appendChild(s.sheet);
     root.appendChild(wrap);
 
     s.wrap = wrap;
@@ -393,7 +519,372 @@
     });
   }
 
+  /* ---------- 指标快切条 / 设置弹层 ---------- */
+
+  function paintIndBar() {
+    var s = state;
+    if (!s || !s.indBar) return;
+    s.indBar.innerHTML = '';
+    var names = [s.cfg.main].concat(s.cfg.subs);
+    names.forEach(function (key) {
+      s.indBar.appendChild(el('span', 'kl-ind-chip', key));
+    });
+    s.indBar.appendChild(el('span', 'kl-ind-more', '指标设置 ▾'));
+  }
+
+  function openSheet() {
+    var s = state;
+    if (!s || !s.alive) return;
+    renderSheet();
+    s.sheet.classList.remove('hidden');
+    s.sheetMask.classList.remove('hidden');
+  }
+
+  function closeSheet() {
+    var s = state;
+    if (!s || !s.sheet) return;
+    s.sheet.classList.add('hidden');
+    s.sheetMask.classList.add('hidden');
+  }
+
+  function renderSheet() {
+    var s = state;
+    if (!s || !s.mainGroup) return;
+    var cfg = s.cfg;
+
+    /* 主图：单选，选中即存即渲染 */
+    s.mainGroup.innerHTML = '';
+    MAIN_ORDER.forEach(function (key) {
+      var chip = el('button', 'kl-chip' + (cfg.main === key ? ' on' : ''), key);
+      chip.type = 'button';
+      chip.addEventListener('click', function () {
+        if (state !== s || !s.alive || s.cfg.main === key) return;
+        s.cfg.main = key;
+        persistCfg();
+        rebuildChart();
+        paintIndBar();
+        renderSheet();
+      });
+      s.mainGroup.appendChild(chip);
+    });
+
+    /* 副图：多选；VOL 固定；非 VOL 上限 MAX_SUBS，满员禁选 */
+    s.subGroup.innerHTML = '';
+    var used = cfg.subs.length - 1;
+    s.subCount.textContent = used + '/' + MAX_SUBS;
+    SUB_ORDER.forEach(function (key) {
+      var on = cfg.subs.indexOf(key) >= 0;
+      var locked = key === 'VOL';
+      var full = !on && !locked && used >= MAX_SUBS;
+      var chip = el('button', 'kl-chip' + (on ? ' on' : '') + (locked ? ' locked' : '') + (full ? ' full' : ''), key);
+      chip.type = 'button';
+      if (locked) chip.title = '固定显示';
+      else if (full) chip.title = '最多选 ' + MAX_SUBS + ' 个副图指标';
+      chip.addEventListener('click', function () {
+        if (state !== s || !s.alive || key === 'VOL') return;
+        var i = s.cfg.subs.indexOf(key);
+        if (i >= 0) s.cfg.subs.splice(i, 1);
+        else {
+          if (s.cfg.subs.length - 1 >= MAX_SUBS) return;
+          s.cfg.subs.push(key);
+        }
+        persistCfg();
+        rebuildChart();
+        paintIndBar();
+        renderSheet();
+      });
+      s.subGroup.appendChild(chip);
+    });
+  }
+
+  /* ---------- 指标计算 ---------- */
+
+  /* 主图线组：[{ label, color, pts }] */
+  function computeMain(main, arr) {
+    if (!IND || !arr.length) return [];
+    var i;
+    switch (main) {
+      case 'MA':
+      case 'EMA': {
+        var calc = main === 'MA' ? IND.calcMA : IND.calcEMA;
+        var colors = [C_YELLOW, C_WHITE, C_PURPLE];
+        var periods = [7, 25, 99];
+        var out = [];
+        for (i = 0; i < periods.length; i++) {
+          out.push({ label: main + '(' + periods[i] + ')', color: colors[i], pts: calc(arr, periods[i]) });
+        }
+        return out;
+      }
+      case 'BOLL': {
+        var b = IND.calcBOLL(arr);
+        return [
+          { label: 'BOLL(MID)', color: C_WHITE, pts: b.mid },
+          { label: 'BOLL(UP)', color: C_YELLOW, pts: b.upper },
+          { label: 'BOLL(LOW)', color: C_PURPLE, pts: b.lower }
+        ];
+      }
+      case 'SAR': return [{ label: 'SAR', color: C_WHITE, pts: IND.calcSAR(arr) }];
+      case 'AVL': return [{ label: 'AVL', color: C_YELLOW, pts: IND.calcVWAP(arr) }];
+      case 'VWAP': return [{ label: 'VWAP', color: C_PURPLE, pts: rollingVWAP(arr, VWAP_WINDOW) }];
+    }
+    return [];
+  }
+
+  /* 副图线组：{ lines: [{label, color, pts}], hist: {time,value}|null } */
+  function computeSub(key, arr) {
+    if (!IND || !arr.length) return { lines: [], hist: null };
+    switch (key) {
+      case 'MACD': {
+        var m = IND.calcMACD(arr);
+        return {
+          lines: [
+            { label: 'DIF', color: C_WHITE, pts: m.dif },
+            { label: 'DEA', color: C_YELLOW, pts: m.dea }
+          ],
+          hist: m.hist
+        };
+      }
+      case 'RSI': {
+        var r = IND.calcRSI(arr);
+        return {
+          lines: [
+            { label: 'RSI(6)', color: C_YELLOW, pts: r.rsi6 },
+            { label: 'RSI(12)', color: C_WHITE, pts: r.rsi12 },
+            { label: 'RSI(24)', color: C_PURPLE, pts: r.rsi24 }
+          ],
+          hist: null
+        };
+      }
+      case 'KDJ': {
+        var k = IND.calcKDJ(arr);
+        return {
+          lines: [
+            { label: 'K', color: C_WHITE, pts: k.k },
+            { label: 'D', color: C_YELLOW, pts: k.d },
+            { label: 'J', color: C_PURPLE, pts: k.j }
+          ],
+          hist: null
+        };
+      }
+      case 'OBV':
+        return { lines: [{ label: 'OBV', color: C_YELLOW, pts: IND.calcOBV(arr) }], hist: null };
+      case 'WR': {
+        var w = IND.calcWR(arr);
+        return {
+          lines: [
+            { label: 'WR(10)', color: C_YELLOW, pts: w.wr10 },
+            { label: 'WR(6)', color: C_WHITE, pts: w.wr6 }
+          ],
+          hist: null
+        };
+      }
+      case 'StochRSI': {
+        var st = IND.calcStochRSI(arr);
+        return {
+          lines: [
+            { label: 'K', color: C_WHITE, pts: st.k },
+            { label: 'D', color: C_YELLOW, pts: st.d }
+          ],
+          hist: null
+        };
+      }
+      case 'ATR':
+        return { lines: [{ label: 'ATR(14)', color: C_WHITE, pts: IND.calcATR(arr) }], hist: null };
+      case 'CCI':
+        return { lines: [{ label: 'CCI(14)', color: C_YELLOW, pts: IND.calcCCI(arr) }], hist: null };
+    }
+    return { lines: [], hist: null };
+  }
+
+  /* 全量 setData（过滤 null，v5 不收空值点）/ 增量 update 尾点；hist 柱逐点着色 */
+  function fillSeries(series, pts, full, isHist) {
+    if (!series || !pts) return;
+    var i, p;
+    if (full) {
+      var out = [];
+      for (i = 0; i < pts.length; i++) {
+        p = pts[i];
+        if (p.value == null || !isFinite(p.value)) continue;
+        out.push(isHist
+          ? { time: p.time, value: p.value, color: p.value >= 0 ? UP_BAR : DOWN_BAR }
+          : p);
+      }
+      series.setData(out);
+    } else {
+      p = pts.length ? pts[pts.length - 1] : null;
+      if (p && p.value != null && isFinite(p.value)) {
+        series.update(isHist
+          ? { time: p.time, value: p.value, color: p.value >= 0 ? UP_BAR : DOWN_BAR }
+          : p);
+      }
+    }
+  }
+
+  /* 重算全部激活指标并落到 series；full=true 全量 setData，否则只 update 尾点 */
+  function updateIndicators(full) {
+    var s = state;
+    if (!s || !s.chart || !s.candles.length) return;
+    var arr = s.candles;
+
+    var mainLines = computeMain(s.cfg.main, arr);
+    for (var i = 0; i < mainLines.length && i < s.mainSeries.length; i++) {
+      fillSeries(s.mainSeries[i].series, mainLines[i].pts, full, false);
+    }
+
+    /* 分时自动 AVL（主图指标已是 AVL/VWAP 时该 series 不存在） */
+    var autoPts = (s.vwapSeries && IND) ? IND.calcVWAP(arr) : null;
+    if (s.vwapSeries) fillSeries(s.vwapSeries, autoPts, full, false);
+
+    var subCalcs = {};
+    for (var key in s.subMap) {
+      if (!Object.prototype.hasOwnProperty.call(s.subMap, key)) continue;
+      var rec = s.subMap[key];
+      var calc = computeSub(key, arr);
+      subCalcs[key] = calc;
+      for (var j = 0; j < calc.lines.length && j < rec.lines.length; j++) {
+        fillSeries(rec.lines[j].series, calc.lines[j].pts, full, false);
+      }
+      if (rec.hist) fillSeries(rec.hist, calc.hist, full, true);
+    }
+
+    paintLegend(mainLines, autoPts, subCalcs);
+  }
+
+  /* ---------- 指标值域标签 ---------- */
+
+  function legendSpan(label, color, v) {
+    var sp = el('span', 'kl-lg-item');
+    sp.appendChild(el('i', 'kl-lg-label', label));
+    sp.appendChild(el('span', 'kl-lg-val', v == null ? '--' : fmtIndVal(label, v)));
+    if (color) sp.style.color = color;
+    return sp;
+  }
+
+  function paintLegend(mainLines, autoPts, subCalcs) {
+    var s = state;
+    if (!s || !s.legendEl) return;
+
+    s.legendEl.innerHTML = '';
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < mainLines.length; i++) {
+      frag.appendChild(legendSpan(mainLines[i].label, mainLines[i].color, lastVal(mainLines[i].pts)));
+    }
+    if (autoPts) frag.appendChild(legendSpan('AVL', VWAP_COLOR, lastVal(autoPts)));
+    s.legendEl.appendChild(frag);
+
+    s.subLegend.innerHTML = '';
+    s.subLegendRows = [];
+    for (var key in subCalcs) {
+      if (!Object.prototype.hasOwnProperty.call(subCalcs, key)) continue;
+      var paneIdx = s.subPaneOf[key];
+      if (paneIdx == null) continue;
+      var calc = subCalcs[key];
+      var row = el('div', 'kl-sub-legend-row');
+      for (var j = 0; j < calc.lines.length; j++) {
+        row.appendChild(legendSpan(calc.lines[j].label, calc.lines[j].color, lastVal(calc.lines[j].pts)));
+      }
+      if (calc.hist) row.appendChild(legendSpan('MACD', C_WHITE, lastVal(calc.hist)));
+      s.subLegend.appendChild(row);
+      s.subLegendRows.push({ el: row, paneIdx: paneIdx });
+    }
+    layoutSubLegend();
+  }
+
+  /* 副图 legend 按我们自设的 pane 高度推算纵坐标（pane0 占剩余空间） */
+  function layoutSubLegend() {
+    var s = state;
+    if (!s || !s.subLegend) return;
+    var wrapH = s.chartEl ? s.chartEl.clientHeight : 0;
+    if (!(wrapH > 0)) return;
+    var extra = 0;
+    for (var key in s.subPaneOf) {
+      if (Object.prototype.hasOwnProperty.call(s.subPaneOf, key)) extra++;
+    }
+    var pane0H = wrapH - VOL_PANE_H - SUB_PANE_H * extra;
+    s.subLegendRows.forEach(function (r) {
+      var top = pane0H + VOL_PANE_H + SUB_PANE_H * (r.paneIdx - 2);
+      r.el.style.top = Math.max(2, top + 2) + 'px';
+    });
+  }
+
   /* ---------- 图表 ---------- */
+
+  function addLine(chart, color, paneIndex, dotted) {
+    var opt = {
+      color: color,
+      lineWidth: 1,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: false
+    };
+    if (dotted) opt.lineStyle = LightweightCharts.LineStyle ? LightweightCharts.LineStyle.Dotted : 1;
+    return chart.addSeries(LightweightCharts.LineSeries, opt, paneIndex);
+  }
+
+  /* 主图指标线组（颜色贴币安：MA/EMA 黄白紫，BOLL 白黄紫，SAR 点线，AVL 金，VWAP 紫） */
+  function buildMainSeries(chart) {
+    var s = state;
+    if (!LightweightCharts.LineSeries) return;
+    var main = s.cfg.main;
+    if (main === 'SAR') {
+      s.mainSeries = [{ series: addLine(chart, C_WHITE, 0, true) }];
+    } else if (main === 'AVL') {
+      s.mainSeries = [{ series: addLine(chart, C_YELLOW, 0, false) }];
+    } else if (main === 'VWAP') {
+      s.mainSeries = [{ series: addLine(chart, C_PURPLE, 0, false) }];
+    } else if (main === 'BOLL') {
+      s.mainSeries = [C_WHITE, C_YELLOW, C_PURPLE].map(function (c) {
+        return { series: addLine(chart, c, 0, false) };
+      });
+    } else {   // MA / EMA：三线
+      s.mainSeries = [C_YELLOW, C_WHITE, C_PURPLE].map(function (c) {
+        return { series: addLine(chart, c, 0, false) };
+      });
+    }
+  }
+
+  /* 副图指标线组（MACD 柱红绿 + DIF 白 + DEA 黄；KDJ K白/D黄/J紫；RSI 黄白紫） */
+  function buildSubSeries(chart, key, paneIndex) {
+    var rec = { lines: [], hist: null };
+    if (!LightweightCharts.LineSeries) return rec;
+
+    function pushLine(color) {
+      rec.lines.push({ series: addLine(chart, color, paneIndex, false) });
+    }
+
+    switch (key) {
+      case 'MACD':
+        rec.hist = chart.addSeries(LightweightCharts.HistogramSeries, {
+          priceLineVisible: false,
+          lastValueVisible: false
+        }, paneIndex);
+        pushLine(C_WHITE);   // DIF
+        pushLine(C_YELLOW);  // DEA
+        break;
+      case 'RSI':
+        pushLine(C_YELLOW); pushLine(C_WHITE); pushLine(C_PURPLE);
+        break;
+      case 'KDJ':
+        pushLine(C_WHITE); pushLine(C_YELLOW); pushLine(C_PURPLE);
+        break;
+      case 'OBV':
+        pushLine(C_YELLOW);
+        break;
+      case 'WR':
+        pushLine(C_YELLOW); pushLine(C_WHITE);   // WR(10) / WR(6)
+        break;
+      case 'StochRSI':
+        pushLine(C_WHITE); pushLine(C_YELLOW);   // K / D
+        break;
+      case 'ATR':
+        pushLine(C_WHITE);
+        break;
+      case 'CCI':
+        pushLine(C_YELLOW);
+        break;
+    }
+    return rec;
+  }
 
   function initChart() {
     var s = state;
@@ -445,22 +936,32 @@
       { priceFormat: { type: 'volume' } },
       1   // pane1：成交量副图
     );
-    chart.panes()[1].setHeight(100);
+    chart.panes()[1].setHeight(VOL_PANE_H);
 
     s.chart = chart;
     s.candleSeries = candle;
     s.volSeries = volume;
     s.vwapSeries = null;
+    s.mainSeries = [];
+    s.subMap = {};
+    s.subPaneOf = {};
 
-    // 分时（1m）：叠加累计均价线
-    if (s.interval === '1m' && LightweightCharts.LineSeries) {
-      s.vwapSeries = chart.addSeries(LightweightCharts.LineSeries, {
-        color: VWAP_COLOR,
-        lineWidth: 1,
-        priceLineVisible: false,
-        lastValueVisible: false,
-        crosshairMarkerVisible: false
-      }, 0);
+    /* 分时（1m）自动叠加 AVL 均价线；主图指标本身是 AVL/VWAP 时不再重复 */
+    var autoAvl = s.interval === '1m' && s.cfg.main !== 'AVL' && s.cfg.main !== 'VWAP';
+    if (autoAvl && LightweightCharts.LineSeries) {
+      s.vwapSeries = addLine(chart, VWAP_COLOR, 0, false);
+    }
+
+    buildMainSeries(chart);
+
+    /* 副图：VOL 已占 pane1，其余按勾选顺序各占独立 pane（v5 addSeries 自动建 pane） */
+    var paneIdx = 2;
+    for (var i = 1; i < s.cfg.subs.length; i++) {
+      var key = s.cfg.subs[i];
+      s.subPaneOf[key] = paneIdx;
+      s.subMap[key] = buildSubSeries(chart, key, paneIdx);
+      try { chart.panes()[paneIdx].setHeight(SUB_PANE_H); } catch (e) { /* pane 未建成时忽略 */ }
+      paneIdx++;
     }
   }
 
@@ -474,19 +975,32 @@
       s.candleSeries = null;
       s.volSeries = null;
       s.vwapSeries = null;
-      s.candles = [];
+      s.mainSeries = [];
+      s.subMap = {};
+      s.subPaneOf = {};
+      s.subLegendRows = [];
+      if (s.legendEl) s.legendEl.innerHTML = '';
+      if (s.subLegend) s.subLegend.innerHTML = '';
     }
   }
 
-  /* 均价线 setData 用：calcVWAP 的零成交位置 value 为 null，喂给 v5 前滤掉 */
-  function vwapPoints(candles) {
-    if (!IND || typeof IND.calcVWAP !== 'function') return [];
-    var pts = IND.calcVWAP(candles);
-    var out = [];
-    for (var i = 0; i < pts.length; i++) {
-      if (pts[i].value != null) out.push(pts[i]);
+  /* 把内存 candles 全量铺到图表（蜡烛 + VOL + 全部激活指标） */
+  function applyData() {
+    var s = state;
+    if (!s || !s.chart || !s.candleSeries) return;
+
+    var bars = [], vols = [];
+    var arr = s.candles;
+    for (var i = 0; i < arr.length; i++) {
+      var c = arr[i];
+      bars.push({ time: c.time, open: c.open, high: c.high, low: c.low, close: c.close });
+      vols.push({ time: c.time, value: c.volume, color: c.close >= c.open ? UP_BAR : DOWN_BAR });
     }
-    return out;
+    s.candleSeries.setData(bars);
+    s.volSeries.setData(vols);
+    updateIndicators(true);
+    s.chart.timeScale().fitContent();
+    layoutSubLegend();
   }
 
   function paintVeil() {
@@ -518,10 +1032,7 @@
       }
       s.candles = candles;
 
-      if (s.candleSeries) s.candleSeries.setData(bars);
-      if (s.volSeries) s.volSeries.setData(vols);
-      if (s.vwapSeries) s.vwapSeries.setData(vwapPoints(candles));
-      if (s.chart) s.chart.timeScale().fitContent();
+      applyData();   // 蜡烛 + VOL + 全部激活指标（full setData）
 
       s.phase = 'ready';
       paintVeil();
@@ -547,6 +1058,7 @@
     if (!s || !s.alive) return;
     API.closeWS();
     removeChart();
+    s.candles = [];
     s.phase = 'loading';
     s.lastPrice = null;
     s.t24 = null;
@@ -554,6 +1066,15 @@
     initChart();
     loadKlines();
     load24h();
+  }
+
+  /* 指标配置变化：同数据原地重建图表（不关 WS、不重拉网络），配置即存即渲染 */
+  function rebuildChart() {
+    var s = state;
+    if (!s || !s.alive || !s.chart) return;
+    removeChart();
+    initChart();
+    if (s.phase === 'ready') applyData();
   }
 
   function connectWS() {
@@ -596,7 +1117,7 @@
     var candle = { time: time, open: +k.o, high: +k.h, low: +k.l, close: +k.c };
     var vol = { time: time, value: +k.v, color: candle.close >= candle.open ? UP_BAR : DOWN_BAR };
 
-    // 本地蜡烛数组与 WS 保持同步（均价线重算 / 数据源）
+    // 本地蜡烛数组与 WS 保持同步（指标重算 / 数据源）
     var arr = s.candles;
     var last = arr.length ? arr[arr.length - 1] : null;
     var rec = { time: time, open: candle.open, high: candle.high, low: candle.low, close: candle.close, volume: +k.v };
@@ -606,11 +1127,7 @@
     if (s.candleSeries) {
       s.candleSeries.update(candle);
       s.volSeries.update(vol);
-      if (s.vwapSeries && IND) {
-        var pts = IND.calcVWAP(arr);
-        var v = pts.length ? pts[pts.length - 1].value : null;
-        if (v != null) s.vwapSeries.update({ time: time, value: v });
-      }
+      updateIndicators(false);   // 重算激活指标，只 update 各线尾点（含分时 AVL）
     }
 
     paintLivePrice(candle.close);
@@ -643,13 +1160,25 @@
       cnyRate: 0,
       wsDropped: false,
       statsTimer: null,
-      chart: null, candleSeries: null, volSeries: null, vwapSeries: null
+      cfg: readCfg(),
+      chart: null, candleSeries: null, volSeries: null, vwapSeries: null,
+      mainSeries: [], subMap: {}, subPaneOf: {}, subLegendRows: [],
+      ro: null,
+      indBar: null, legendEl: null, subLegend: null,
+      sheet: null, sheetMask: null, mainGroup: null, subGroup: null, subCount: null
     };
 
     buildShell(root);
     paintTitle();
     paintIntervalBar();
+    paintIndBar();
     paintVeil();
+
+    // 副图 legend 纵坐标依赖 chartEl 实际高度：尺寸变化（旋转/缩放）时重摆
+    if (typeof ResizeObserver === 'function' && state.chartEl) {
+      state.ro = new ResizeObserver(function () { layoutSubLegend(); });
+      state.ro.observe(state.chartEl);
+    }
 
     loadCnyRate();
     initChart();
@@ -663,6 +1192,7 @@
     if (!s) return;
     s.alive = false;
     if (s.statsTimer) { clearInterval(s.statsTimer); s.statsTimer = null; }
+    if (s.ro) { try { s.ro.disconnect(); } catch (e) { /* 忽略 */ } s.ro = null; }
     if (typeof API.closeWS === 'function') API.closeWS();
     removeChart();
     state = null;
