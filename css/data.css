@@ -1,0 +1,193 @@
+/* ========= 数据页（#/data/:symbol）—— 手机优先 =========
+ * 色值一律走 style.css 的变量：--bg / --panel / --border / --text / --text-dim / --accent 金
+ * 三张图是比值/持仓量，无红涨绿跌语义，统一 --accent 金线（js/views/data.js LINE_COLOR）
+ */
+
+.dt {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  padding-top: env(safe-area-inset-top);
+  -webkit-tap-highlight-color: transparent;
+  overflow-y: auto;
+}
+
+.dt .hidden { display: none !important; }
+
+/* 桌面宽屏：收成居中的手机宽度，与行情页/K线页一致 */
+@media (min-width: 720px) {
+  .dt {
+    width: 100%;
+    max-width: 520px;
+    margin: 0 auto;
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+  }
+}
+
+/* ---------- 顶栏 ---------- */
+
+.dt-top {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 48px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.dt-back {
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: none;
+  border: 0;
+  color: var(--text);
+  cursor: pointer;
+}
+.dt-back:active { opacity: 0.6; }
+
+.dt-sym { font-size: 16px; font-weight: 700; }
+.dt-sym-quote { color: var(--text-dim); font-weight: 400; font-size: 13px; }
+
+/* ---------- 口径标注条（合约 / 现货） ---------- */
+
+.dt-scope {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.dt-scope-badge {
+  flex-shrink: 0;
+  color: var(--accent);
+  border: 1px solid rgba(240, 185, 11, 0.45);
+  border-radius: 4px;
+  padding: 1px 7px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.dt-scope-note {
+  color: var(--text-dim);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 时间档条 ---------- */
+
+.dt-itvs {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.dt-itv {
+  background: none;
+  border: 0;
+  padding: 9px 10px;
+  color: var(--text-dim);
+  font-size: 13px;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dt-itv:active { color: var(--text); }
+.dt-itv.active { color: var(--accent); font-weight: 600; }
+
+/* ---------- 指标区块 ---------- */
+
+.dt-sec {
+  flex-shrink: 0;
+  padding: 10px 0 4px;
+  border-bottom: 1px solid var(--border);
+}
+.dt-sec:last-child { border-bottom: 0; }
+
+.dt-sec-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 14px 6px;
+}
+
+.dt-sec-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.dt-sec-val {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 图表容器：小图只读快照（无平移缩放），页面手势在图上正常滚动 */
+.dt-chart-wrap {
+  position: relative;
+  margin: 0 4px;
+}
+
+.dt-chart {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+}
+
+/* 区块状态覆盖层：加载中 / 失败（含重试按钮） */
+
+.dt-status {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--bg);
+  color: var(--text-dim);
+  font-size: 12px;
+  text-align: center;
+  padding: 0 12px;
+}
+
+.dt-status-msg {
+  line-height: 1.4;
+}
+
+.dt-retry {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 4px 18px;
+  color: var(--accent);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.dt-retry:active { background: #1a2029; }
