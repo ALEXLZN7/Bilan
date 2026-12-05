@@ -343,6 +343,21 @@
 }
 .kl-retry:active { background: #1a2029; }
 
+/* ---------- 共享币种弹层容器（js/symsheet.js，挂宿主视图 wrap 内） ---------- */
+
+.ss-root {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 60;
+  pointer-events: none;   /* 只让遮罩/弹层本体接点击 */
+}
+.ss-root .kl-sheet-mask,
+.ss-root .kl-sheet { pointer-events: auto; }
+.ss-root .hidden { display: none !important; }
+
 /* ---------- 指标设置底部弹层 ---------- */
 
 .kl-sheet-mask {

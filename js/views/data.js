@@ -5,7 +5,11 @@
  * 契约（router.js）：
  *   ROUTE.register('data', Views.data)
  *   render(params, root)   params.symbol 来自 hash；渲染进 #view-root
- *   destroy()              清定时器、移除图表（router 切走时调用）
+ *   destroy()              清定时器、移除图表、关共享币种弹层（router 切走时调用）
+ *
+ * 币种记忆：本页独立用 STORE('dataSymbol')（首次默认 BTCUSDT），不跟随 K 线页的
+ * lastSymbol；hash 里的 symbol 优先（直达 #/data/XXX 用它并回写 dataSymbol）。
+ * 顶栏币对名可点 → 共享币种弹层（js/symsheet.js）；其下自选币横条取 STORE('watchlist')。
  *
  * 数据口径（FAPI_OK 常量切换，按 2026-12-05 直连实测定值）：
  *   fapi 可用（FAPI_OK = true）→ 合约口径三张折线图，period 直接映射档位，limit=30：
@@ -27,6 +31,7 @@
 (function (global) {
 
   var FMT = global.FMT;
+  var STORE = global.STORE;
 
   /* ---------- 口径开关 ---------- */
 
@@ -80,6 +85,10 @@
   }
 
   function baseOf(sym) { return sym.replace(/USDT$/, ''); }
+
+  function isUSDT(sym) {
+    return typeof sym === 'string' && sym.slice(-4) === 'USDT';
+  }
 
   /* 区块尾值格式：比值 2/4 位小数，持仓量压缩，占比按百分数 */
   function fmtVal(kind, v) {
@@ -210,6 +219,56 @@
     if (quote) s.symEl.appendChild(el('span', 'dt-sym-quote', '/' + quote));
   }
 
+  /* 自选币横条：行情页星标同键（STORE watchlist），顺序照存；当前币高亮。
+   * 自选为空整条不建，不占空间。 */
+  function buildWatchStrip(wrap) {
+    var s = state;
+    var raw = STORE.get('watchlist');
+    var list = Array.isArray(raw) ? raw.filter(isUSDT) : [];
+    if (!list.length) return;
+
+    var strip = el('div', 'dt-watch');
+    strip.setAttribute('aria-label', '自选币种');
+    for (var i = 0; i < list.length; i++) {
+      var sym = list[i];
+      var on = sym === s.symbol;
+      var chip = el('button', 'dt-watch-chip' + (on ? ' on' : ''));
+      chip.type = 'button';
+      chip.dataset.symbol = sym;
+      if (on) chip.setAttribute('aria-current', 'true');
+      chip.appendChild(document.createTextNode(baseOf(sym)));
+      chip.appendChild(el('span', 'dt-watch-quote', '/USDT'));
+      chip.addEventListener('click', function () {
+        if (state !== s || !s.alive) return;
+        var target = this.dataset.symbol;
+        if (!target || target === s.symbol) return;
+        STORE.set('dataSymbol', target);
+        if (global.ROUTE) global.ROUTE.go('#/data/' + target);
+      });
+      strip.appendChild(chip);
+    }
+    wrap.appendChild(strip);
+  }
+
+  /* 顶栏币对名 → 共享币种弹层（与 K 线页同一组件，样式与交互一致） */
+  function openSymSheet() {
+    var s = state;
+    if (!s || !s.alive || !global.SymSheet) return;
+    global.SymSheet.open({
+      currentSymbol: s.symbol,
+      title: '切换币种',
+      host: s.wrap,
+      onPick: function (sym) {
+        STORE.set('dataSymbol', sym);
+        /* 哨兵条目原地改写为目标路由，返回栈不留重复条目；hash 已相等时 ROUTE.go 手动派发 */
+        try {
+          global.history.replaceState(null, '', '#/data/' + sym);
+        } catch (e) { /* 受限环境：退回普通导航 */ }
+        if (global.ROUTE) global.ROUTE.go('#/data/' + sym);
+      }
+    });
+  }
+
   function paintPeriodBar() {
     var s = state;
     if (!s) return;
@@ -307,6 +366,9 @@
     top.appendChild(back);
 
     s.symEl = el('div', 'dt-sym');
+    s.symEl.setAttribute('role', 'button');
+    s.symEl.setAttribute('aria-label', '切换币种');
+    s.symEl.addEventListener('click', openSymSheet);
     top.appendChild(s.symEl);
 
     /* 口径标注条：合约 / 现货（降级时固定展示「现货口径」） */
@@ -327,6 +389,7 @@
     });
 
     wrap.appendChild(top);
+    buildWatchStrip(wrap);   // 自选币横条：顶栏之下、口径标注之上（空自选不建）
     wrap.appendChild(scope);
     wrap.appendChild(bar);
 
@@ -427,7 +490,13 @@
     destroy();               // 防御：router 已调 destroy，重复进入不叠加实例
     if (!root) return;
 
-    var sym = String((params && params.symbol) || 'BTCUSDT').toUpperCase();
+    /* 币种：hash 里的 symbol 优先（直达链接）并回写本页记忆；
+     * 否则用本页独立记忆 dataSymbol（首次默认 BTCUSDT，不跟随 K 线 lastSymbol） */
+    var hashSym = params && params.symbol ? String(params.symbol).toUpperCase() : '';
+    var stored = STORE.get('dataSymbol', 'BTCUSDT');
+    if (typeof stored !== 'string' || !stored) stored = 'BTCUSDT';
+    var sym = hashSym || stored;
+    if (hashSym) STORE.set('dataSymbol', hashSym);
 
     state = {
       alive: true,
@@ -452,6 +521,8 @@
     var s = state;
     if (!s) return;
     s.alive = false;
+    /* 币种弹层是共享组件：文档级监听与 DOM 由 SymSheet.close() 收走 */
+    if (global.SymSheet) global.SymSheet.close();
     if (s.timer) { clearInterval(s.timer); s.timer = null; }
     for (var key in s.secs) {
       if (!Object.prototype.hasOwnProperty.call(s.secs, key)) continue;

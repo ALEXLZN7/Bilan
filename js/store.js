@@ -13,16 +13,19 @@
  *   watchlist     ['BTCUSDT','ETHUSDT','BNBUSDT']
  *   indicatorCfg  { main:'MA', subs:['VOL'] }
  *   colorScheme   'red-up'
+ *   lastSymbol    （无默认）K 线页最近浏览币种
+ *   dataSymbol    'BTCUSDT' 数据页独立记忆币种
  */
 
 (function (global) {
 
-  var KEYS = ['watchlist', 'indicatorCfg', 'colorScheme', 'lastSymbol'];
+  var KEYS = ['watchlist', 'indicatorCfg', 'colorScheme', 'lastSymbol', 'dataSymbol'];
 
   var DEFAULTS = {
     watchlist: ['BTCUSDT', 'ETHUSDT', 'BNBUSDT'],
     indicatorCfg: { main: 'MA', subs: ['VOL'] },
-    colorScheme: 'red-up'
+    colorScheme: 'red-up',
+    dataSymbol: 'BTCUSDT'
   };
 
   /* backend 抛异常时（隐私模式 / 配额满）的内存降级层 */

@@ -227,13 +227,15 @@
       return b;
     }
 
-    var lastSym = STORE.get('lastSymbol', 'BTCUSDT');
-    if (typeof lastSym !== 'string' || !lastSym) lastSym = 'BTCUSDT';
-
     var nav = el('nav', 'mk-nav');
     nav.setAttribute('aria-label', '主导航');
     nav.appendChild(navBtn('行情', true, null));
-    nav.appendChild(navBtn('数据', false, function () { ROUTE.go('#/data/' + lastSym); }));
+    /* 「数据」入口落数据页自己的币种记忆（首次 BTCUSDT），不跟随 K 线浏览历史 */
+    nav.appendChild(navBtn('数据', false, function () {
+      var sym = STORE.get('dataSymbol', 'BTCUSDT');
+      if (typeof sym !== 'string' || !sym) sym = 'BTCUSDT';
+      ROUTE.go('#/data/' + sym);
+    }));
     nav.appendChild(navBtn('设置', false, function () { ROUTE.go('#/settings'); }));
 
     wrap.appendChild(top);
