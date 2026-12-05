@@ -1,0 +1,7 @@
+# 会话/任务编排产物
+.superpowers/
+
+# 系统垃圾文件
+Thumbs.db
+Desktop.ini
+.DS_Store
