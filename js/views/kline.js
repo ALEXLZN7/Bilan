@@ -9,7 +9,8 @@
  *                          已在 kline 页时切币/切周期会先 destroy 旧流旧图再重建）
  *
  * 数据：
- *   API.fetchKlines(sym, itv, 500)   首屏 500 根；失败进错误态可重试
+ *   API.fetchKlines(sym, itv, 500)   首屏 500 根；首帧只显示该周期默认跨度（INIT_BARS）；
+ *                                    失败进错误态可重试
  *   API.fetchKlines(sym, '1d', 366)  涨跌统计条日线（今日~1年六档），一次拉取，会话内静态
  *   API.fetch24hr(sym)               24h 高/低/量/额（头部统计行），30s 定时刷新
  *   API.openWS([sym@kline_itv])      增量更新最后一根蜡烛 + 头部现价（重连退避在 api.js）；
@@ -79,6 +80,25 @@
   var CNY_TTL = 60 * 60 * 1000;
   var STATS_MS = 30 * 1000;
   var KL_LIMIT = 500;
+
+  /* 首帧可视跨度（可见 bar 数）：对齐币安 App 各周期默认视区
+   *   1m 3h→180 · 5m 12h→144 · 15m 48h→192 · 30m 6d→288 · 1h 4d→96
+   *   4h 20d→120 · 6h 20d→80 · 12h 30d→60 · 1d 130d→130 · 1w 830d≈119
+   * 表外周期用兜底值；fitContent 会把 500 根全塞进一屏，首帧不用。 */
+  var INIT_BARS = {
+    '1m': 180,
+    '5m': 144,
+    '15m': 192,
+    '30m': 288,
+    '1h': 96,
+    '4h': 120,
+    '6h': 80,
+    '12h': 60,
+    '1d': 130,
+    '1w': 119
+  };
+  var INIT_BARS_DEFAULT = 120;   // 表外周期兜底（与 4h 同档）
+  var INIT_PAD_RATIO = 0.15;     // 右端留白：占可见 bar 数的 15%
 
   var MAIN_INTERVALS = [
     { label: '分时', itv: '1m', vwap: true },
@@ -1309,8 +1329,24 @@
     }
   }
 
+  /* 首帧 / 切周期视区：按周期只显示末尾 INIT_BARS 根，右端留 ~15% bar 数的空位
+   * （币安 App 默认跨度；不再 fitContent 把 KL_LIMIT 根全塞进一屏）。
+   * 数据不足 bars 根时 from 夹到 0 → 自然全显。 */
+  function applyInitialRange(ts) {
+    var s = state;
+    if (!ts || !s || !s.candles.length) return;
+    var total = s.candles.length;
+    var bars = INIT_BARS[s.interval] || INIT_BARS_DEFAULT;
+    var pad = Math.max(1, Math.round(bars * INIT_PAD_RATIO));
+    try {
+      ts.setVisibleLogicalRange({ from: Math.max(0, total - bars), to: total + pad });
+    } catch (e) {
+      /* 图表尚未完成尺寸测量：忽略，下一次重建/数据到达会再设 */
+    }
+  }
+
   /* 把内存 candles 全量铺到图表（蜡烛 + VOL + 全部激活指标）
-   * keepRange：配置重建时恢复用户视区；null（首帧/切周期）才 fitContent */
+   * keepRange：配置重建时恢复用户视区；null（首帧/切周期）按周期默认跨度设视区 */
   function applyData() {
     var s = state;
     if (!s || !s.chart || !s.candleSeries) return;
@@ -1328,10 +1364,11 @@
 
     var ts = s.chart.timeScale();
     if (s.keepRange) {
+      /* keepRange 来自用户手动缩放：无效范围兜底全览（双击轴重置同款可解释行为） */
       try { ts.setVisibleLogicalRange(s.keepRange); } catch (e) { ts.fitContent(); }
       s.keepRange = null;
     } else {
-      ts.fitContent();
+      applyInitialRange(ts);
     }
     layoutSubLegend();
   }
@@ -1392,7 +1429,7 @@
     API.closeWS();
     removeChart();
     s.candles = [];
-    s.keepRange = null;   // 切周期数据全换，恢复首帧 fitContent 语义
+    s.keepRange = null;   // 切周期数据全换，恢复首帧默认跨度语义
     s.phase = 'loading';
     s.lastPrice = null;
     s.t24 = null;
@@ -1403,7 +1440,7 @@
   }
 
   /* 指标配置变化：同数据原地重建图表（不关 WS、不重拉网络），配置即存即渲染；
-   * 重建前先存用户可见范围，applyData 时恢复（fitContent 只留给首帧） */
+   * 重建前先存用户可见范围，applyData 时恢复（默认跨度视区只用于首帧/切周期） */
   function rebuildChart() {
     var s = state;
     if (!s || !s.alive || !s.chart) return;
