@@ -45,6 +45,13 @@
     return res.json();
   }
 
+  // 全市场 24h（一次拉取，行情列表用；无 symbol 参数即全量数组）
+  async function fetchTickers24h() {
+    const res = await fetch(`${REST}/ticker/24hr`);
+    if (!res.ok) throw new Error(`全市场24h加载失败 (${res.status})`);
+    return res.json();
+  }
+
   function openWS(streams, onMsg, onState) {
     clearTimeout(wsTimer);
     if (ws) { ws.onclose = null; ws.onerror = null; ws.close(); }
@@ -67,5 +74,19 @@
     return ws;
   }
 
-  globalThis.API = { fetchKlines, fetch24hr, fetchPrices, openWS };
+  // 主动断开：清掉重连定时器并摘掉回调，避免销毁视图后仍在后台重连
+  function closeWS() {
+    clearTimeout(wsTimer);
+    wsTimer = null;
+    wsRetry = 0;
+    if (!ws) return;
+    ws.onopen = null;
+    ws.onmessage = null;
+    ws.onclose = null;
+    ws.onerror = null;
+    try { ws.close(); } catch (e) { /* 已关闭 */ }
+    ws = null;
+  }
+
+  globalThis.API = { fetchKlines, fetch24hr, fetchPrices, fetchTickers24h, openWS, closeWS };
 })();
