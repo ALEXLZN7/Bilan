@@ -1,0 +1,16 @@
+[
+  {"name":"wick crosses and returns","direction":"above","target":100,"previous":95,"bars":[[1,105,94,96]],"quote":96,"hits":["fire"],"cursor":1},
+  {"name":"low equals the threshold","direction":"below","target":100,"previous":105,"bars":[[1,106,100,104]],"quote":104,"hits":["fire"],"cursor":1},
+  {"name":"already past threshold","direction":"above","target":100,"previous":101,"bars":[[1,105,99,102]],"quote":102,"hits":[],"cursor":1},
+  {"name":"creation minute seeds without firing","direction":"above","target":100,"bars":[[0,106,94,95],[1,99,94,97]],"quote":97,"hits":[],"cursor":1},
+  {"name":"reenabling does not replay the disabled period","direction":"above","target":100,"windowFrom":125000,"bars":[[0,105,94,95],[1,108,94,95],[2,98,94,95],[3,99,94,97]],"quote":97,"hits":[],"cursor":3,"now":240000},
+  {"name":"failed request leaves cursor","direction":"above","target":100,"previous":95,"bars":[[2,107,94,96]],"quote":99.6,"hits":[],"cursor":0,"incomplete":true},
+  {"name":"contiguous bars only, deduplicated","direction":"above","target":100,"previous":95,"bars":[[3,106,97,99],[1,98,91,95],[1,98,91,95]],"quote":99.7,"hits":[],"cursor":1,"incomplete":true,"now":240000},
+  {"name":"ignore open candle","direction":"above","target":100,"previous":95,"bars":[[1,110,93,99]],"quote":98,"hits":[],"cursor":0,"now":90000},
+  {"name":"proximity boundary and approach side","direction":"above","target":100,"previous":95,"bars":[[1,99.7,92,99.5]],"quote":99.5,"hits":["proxy"],"cursor":1},
+  {"name":"proximity cooldown independent from fire","direction":"above","target":100,"previous":95,"bars":[[1,105,94,96]],"quote":99.6,"lastProxy":100000,"hits":["fire"],"cursor":1},
+  {"name":"fire cooldown still advances cursor","direction":"above","target":100,"previous":95,"bars":[[1,106,91,99]],"quote":99.8,"lastFire":100000,"hits":[],"cursor":1},
+  {"name":"quiet time spans midnight","direction":"above","target":100,"previous":95,"bars":[[1,104,92,104]],"quote":104,"minute":420,"hits":["fire"],"silent":"quiet","cursor":1},
+  {"name":"quiet time end is exclusive","direction":"above","target":100,"previous":95,"bars":[[1,104,92,104]],"quote":104,"minute":480,"hits":["fire"],"cursor":1},
+  {"name":"pause only silences notification","direction":"above","target":100,"previous":95,"bars":[[1,104,92,104]],"quote":104,"paused":true,"hits":["fire"],"silent":"paused","cursor":1}
+]

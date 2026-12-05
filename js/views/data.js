@@ -242,8 +242,7 @@
         if (state !== s || !s.alive) return;
         var target = this.dataset.symbol;
         if (!target || target === s.symbol) return;
-        STORE.set('dataSymbol', target);
-        if (global.ROUTE) global.ROUTE.go('#/data/' + target);
+        if (global.ROUTE) global.ROUTE.go('#/data/' + target, { replace: true });
       });
       strip.appendChild(chip);
     }

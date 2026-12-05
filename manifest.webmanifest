@@ -1,7 +1,7 @@
 {
-  "name": "Binance行情",
-  "short_name": "行情",
-  "description": "币安风格加密货币行情看板",
+  "name": "币澜",
+  "short_name": "币澜",
+  "description": "加密货币行情与价格提醒",
   "lang": "zh-CN",
   "start_url": "./index.html",
   "scope": "./",

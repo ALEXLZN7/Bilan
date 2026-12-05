@@ -19,8 +19,12 @@
   let wsRetry = 0;
   let wsTimer = null;
 
-  async function fetchKlines(symbol, interval, limit) {
-    const res = await fetch(`${REST}/klines?symbol=${symbol}&interval=${interval}&limit=${limit}`);
+  async function fetchKlines(symbol, interval, limit, startTime, endTime) {
+    let url = `${REST}/klines?symbol=${symbol}&interval=${interval}&limit=${limit}`;
+    if (startTime != null) url += `&startTime=${startTime}`;
+    if (endTime != null) url += `&endTime=${endTime}`;
+    const options = endTime != null ? { signal: alertRequestSignal() } : undefined;
+    const res = await fetch(url, options);
     if (!res.ok) throw new Error(`K线加载失败 (${res.status})`);
     const raw = await res.json();
     const candles = [];
@@ -31,6 +35,17 @@
       volumes.push({ time: t, value: +k[5], color: +k[4] >= +k[1] ? UP_BAR : DOWN_BAR });
     }
     return { candles, volumes };
+  }
+
+  function alertRequestSignal() {
+    return globalThis.AbortSignal?.timeout?.(10000);
+  }
+
+  async function fetchAlertQuotes(symbols) {
+    const query = encodeURIComponent(JSON.stringify(symbols));
+    const res = await fetch(`${REST}/ticker/price?symbols=${query}`, { signal: alertRequestSignal() });
+    if (!res.ok) throw new Error(`提醒报价加载失败 (${res.status})`);
+    return res.json();
   }
 
   async function fetch24hr(symbol) {
@@ -88,5 +103,5 @@
     ws = null;
   }
 
-  globalThis.API = { fetchKlines, fetch24hr, fetchPrices, fetchTickers24h, openWS, closeWS };
+  globalThis.API = { fetchKlines, fetchAlertQuotes, fetch24hr, fetchPrices, fetchTickers24h, openWS, closeWS };
 })();

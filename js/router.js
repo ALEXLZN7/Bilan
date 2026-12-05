@@ -4,8 +4,8 @@
  *
  * 接口：
  *   ROUTE.register(name, { render, destroy })  注册视图
- *   ROUTE.go(hash)                             跳转（'#/markets' / '#/kline/BTCUSDT' / ...）
- *   ROUTE.start()                              注册 hashchange 监听并派发当前 hash
+ *   ROUTE.go(hash, { replace })                跳转，可替换当前历史条目
+ *   ROUTE.start(onRoute)                       监听 hashchange，渲染前通知 onRoute(name)
  *
  * 路由表：
  *   #/markets          -> markets
@@ -22,6 +22,7 @@
 
   var VIEWS = {};        // name -> { render, destroy }
   var started = false;
+  var onRoute = null;
   var current = null;    // 当前已渲染 { name, params }
 
   var ROUTE_PATTERNS = [
@@ -100,6 +101,8 @@
       return;
     }
 
+    if (onRoute) onRoute(parsed.name);
+
     try {
       VIEWS[parsed.name].render(parsed.params, root);
       current = parsed;
@@ -115,19 +118,25 @@
     VIEWS[name] = { render: view.render, destroy: view.destroy || null };
   }
 
-  function go(hash) {
+  function go(hash, options) {
     var target = normalizeHash(hash);
+    if (options && options.replace && global.location.hash !== target) {
+      try {
+        global.history.replaceState(null, '', target);
+      } catch (e) { /* 受限环境由下方普通 hash 导航兜底 */ }
+    }
+
     if (global.location.hash === target) {
-      // 同 hash 时 hashchange 不触发，手动派发一次。这并非总是空操作：
-      // 已注册视图由 dispatch 的重复判定跳过（幂等）；未知 hash 则会触发 markets 重定向。
+      // 同 hash 或 replaceState 都没有 hashchange，手动派发。
       dispatch();
     } else {
       global.location.hash = target; // 触发 hashchange -> dispatch
     }
   }
 
-  function start() {
+  function start(callback) {
     if (started) { dispatch(); return; }
+    if (typeof callback === 'function') onRoute = callback;
     started = true;
     global.addEventListener('hashchange', dispatch);
     dispatch();

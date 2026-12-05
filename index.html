@@ -3,28 +3,36 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b0e11">
-<link rel="manifest" href="manifest.webmanifest">
-<title>币安行情看板</title>
-<link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="css/markets.css">
-<link rel="stylesheet" href="css/kline.css">
-<link rel="stylesheet" href="css/data.css">
-<link rel="stylesheet" href="css/settings.css">
+<meta name="theme-color" content="#111724">
+<link rel="manifest" href="manifest.webmanifest?v=bilan-1">
+<title>币澜</title>
+<link rel="stylesheet" href="style.css?v=mobile-nav-3">
+<link rel="stylesheet" href="css/markets.css?v=mobile-nav-3">
+<link rel="stylesheet" href="css/kline.css?v=mobile-nav-3">
+<link rel="stylesheet" href="css/data.css?v=mobile-nav-3">
+<link rel="stylesheet" href="css/settings.css?v=notices-1">
+<link rel="stylesheet" href="css/alerts.css?v=price-alerts-1">
 </head>
 <body>
 <div id="view-root"></div>
+<nav class="app-nav" aria-label="主导航" hidden>
+  <button type="button" data-view="markets"><span class="app-nav-icon" aria-hidden="true"></span>行情</button>
+  <button type="button" data-view="data"><span class="app-nav-icon" aria-hidden="true"></span>数据</button>
+  <button type="button" data-view="settings"><span class="app-nav-icon" aria-hidden="true"></span>设置</button>
+</nav>
 <script src="lightweight-charts.standalone.production.js"></script>
-<script src="js/api.js"></script>
+<script src="js/api.js?v=price-alerts-1"></script>
 <script src="js/format.js"></script>
 <script src="js/indicators.js"></script>
-<script src="js/router.js"></script>
+<script src="js/router.js?v=mobile-nav-2"></script>
 <script src="js/store.js"></script>
+<script src="js/alerts.js?v=bilan-1"></script>
+<script src="js/alerts-ui.js?v=price-alerts-1"></script>
 <script src="js/symsheet.js"></script>
-<script src="js/views/markets.js"></script>
-<script src="js/views/kline.js"></script>
-<script src="js/views/data.js"></script>
-<script src="js/views/settings.js"></script>
-<script src="js/app.js"></script>
+<script src="js/views/markets.js?v=mobile-nav-2"></script>
+<script src="js/views/kline.js?v=price-alerts-1"></script>
+<script src="js/views/data.js?v=mobile-nav-2"></script>
+<script src="js/views/settings.js?v=bilan-1"></script>
+<script src="js/app.js?v=price-alerts-1"></script>
 </body>
 </html>

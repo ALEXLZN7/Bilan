@@ -217,33 +217,11 @@
     panel.appendChild(bar);
     panel.appendChild(s.results);
 
-    /* 底部导航：行情 / 数据 / 设置（数据页与设置页的唯一 UI 入口）。
-     * 绝对定位在 .mk 底部，列表 padding-bottom 预留同高，绝不遮住最后一行。 */
-    function navBtn(label, active, onTap) {
-      var b = el('button', 'mk-nav-btn' + (active ? ' active' : ''), label);
-      b.type = 'button';
-      if (active) b.setAttribute('aria-current', 'page');
-      if (onTap) b.addEventListener('click', onTap);
-      return b;
-    }
-
-    var nav = el('nav', 'mk-nav');
-    nav.setAttribute('aria-label', '主导航');
-    nav.appendChild(navBtn('行情', true, null));
-    /* 「数据」入口落数据页自己的币种记忆（首次 BTCUSDT），不跟随 K 线浏览历史 */
-    nav.appendChild(navBtn('数据', false, function () {
-      var sym = STORE.get('dataSymbol', 'BTCUSDT');
-      if (typeof sym !== 'string' || !sym) sym = 'BTCUSDT';
-      ROUTE.go('#/data/' + sym);
-    }));
-    nav.appendChild(navBtn('设置', false, function () { ROUTE.go('#/settings'); }));
-
     wrap.appendChild(top);
     wrap.appendChild(tabs);
     wrap.appendChild(head);
     wrap.appendChild(s.listEl);
     wrap.appendChild(panel);
-    wrap.appendChild(nav);
     root.appendChild(wrap);
 
     s.wrap = wrap;

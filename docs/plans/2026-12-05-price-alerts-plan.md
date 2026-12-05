@@ -7,30 +7,32 @@
 
 ---
 
-## 0. 当前基线警告（先做这件事）
+## 0. 网页与 Android 基线
 
-本计划写作时，工作区有**未提交的美化改动**（ChatGPT 前一轮工作）：`css/*.css`、`index.html`、`js/app.js`、`js/router.js`、`js/views/data.js`、`js/views/markets.js`、`style.css` 共 9 个文件被修改，另有未跟踪的 `HANDOFF-OpenCode.md`。
+网页在 `E:\Binance` 的 `mobile-app` 分支，当前入口样式版本为 `mobile-nav-3`。APK 使用已有的本地 Capacitor 工程 `<LOCAL-ANDROID>\Binance-Android`，包名 `local.marketboard.binance`。
 
-**动手实现本计划前，先把美化改动提交**（建议 `git add -A && git commit -m "style: UI beautification"`），让本计划基于干净基线施工。若美化有半成品，先收尾。
+实现前核对 `git status --short` 和 `git diff`，记录网页和 APK 基线。现有未提交改动包含已经验收的导航和视觉调整。将提醒功能与现有改动分别审阅，提交时按确认的文件范围暂存。
 
 ## 1. 目标
 
 给 App 增加价格提醒：满足条件时发**系统横幅通知**。目标环境是 APK（Capacitor 打包后），开发期在网页里用轮询逻辑先行验证。
 
-用户已选定 **B 方案：WorkManager 周期轮询（最短 15 分钟）**，不做前台服务、不做服务端推送。
+用户已选定 **B 方案**，由 WorkManager 执行周期轮询，周期最短 15 分钟。系统会根据省电、网络限制和负载调整实际运行时刻。正式版通过原生 Worker 拉取行情并发布本地通知。 [WorkManager 周期任务](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work#schedule_periodic_work)
 
 ## 2. 技术核心：穿越检测（弥补 15 分钟粒度）
 
-每次检查不只比对"当前价 vs 目标价"，而是取上次检查时刻 → 本次检查时刻之间的 K 线（1m 或 5m，`API.fetchKlines`，startTime=上次检查时间），用这批 K 线的 **high/low 区间**判断是否扫过目标价：
+按币种拉取检查窗口内已经收盘的 1 分钟 K 线，然后按开盘时间从旧到新处理。每根线用前一根的收盘价和本根的最高、最低价判断是否穿越。
 
 ```
-触发条件（跌破 X）= min(lows in window) <= X 且 上次检查时价格 > X
-触发条件（涨破 X）= max(highs in window) >= X 且 上次检查时价格 < X
+触发条件（跌破 X）= 本根 low <= X 且 前一收盘价 > X
+触发条件（涨破 X）= 本根 high >= X 且 前一收盘价 < X
 ```
 
-这样即使 15 分钟内价格冲过去又回来，也不会漏报。窗口内数据用 `fetchKlines(sym, '1m', N, startTime)`（N = 距上次检查的分钟数 + 2）。
+已收盘 K 线的高低价可发现两次轮询之间触线后又返回的情况。初次检查用创建时所在分钟的收盘价作为基线，从下一根完整 K 线开始判定。此后从 `lastCheckAt + 1` 继续，按交易所的 `limit` 上限分页，去掉重复和未收盘的线。行情请求失败或出现缺口时，把游标留在最后一根已连续处理的 K 线上，下一轮补查。
 
-**注意**：`js/api.js` 现有 `fetchKlines` 不支持 startTime 参数——需要扩展（加可选第 4 参，拼 `&startTime=`），保持向后兼容。
+每处理完一根 K 线，就将收盘时间和收盘价成对保存为 `lastCheckAt`、`lastCheckPrice`。冷却、免打扰和暂停按原规则决定通知或记历史，检查游标仍随成功处理的 K 线推进。触发历史记录 K 线时间、检测到的阈值和可取得的行情值，避免将 K 线收盘价标成精确触线价。
+
+`js/api.js` 的 `fetchKlines` 增加可选的毫秒 `startTime`、`endTime` 参数，保留原三参数调用。原生实现用相同的时间单位和已收盘条件。 [币安现货 K 线接口](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/market-data-endpoints#klinecandlestick-data)
 
 ## 3. 第一批功能范围（本计划实施）
 
@@ -38,10 +40,10 @@
 2. **接近提醒**：距目标价 ±0.5%（可调常量）时先发一条"接近中"，到价再发正式触发——两级各算一条，冷却独立
 3. **冷却时间**：同一提醒触发后默认 4 小时内不重复（提醒级可调，存于提醒对象）
 4. **免打扰时段**：默认 23:00–08:00 静默（触发只入历史不发通知）；用户可关
-5. **触发历史**：入 STORE，设置页可看（时间/币种/类型/当时价格），保留最近 100 条
+5. **触发历史**：设置页显示时间、币种、类型、目标价和可取得的行情值，保留最近 100 条。
 6. **点通知直达**：通知点击 → App 打开落在该币 K 线页（`#/kline/<SYM>`）
-7. **一键暂停全部**：设置页总开关 `alertsPaused`，暂停期间照常检查但只入历史
-8. **批量检查**：一次 WorkManager 周期检查所有 enabled 的提醒（一次拉多币种价格，用 `!miniTicker` REST 等价物 `/ticker/24hr?symbols=["A","B"]` 或逐币 klines，注意 symbols 参数是 URL 编码的 JSON 数组）
+7. **一键暂停全部**：设置页总开关对应 `alertsMeta.paused`，暂停期间照常检查并写入历史。
+8. **批量检查**：按币种合并 enabled 的提醒，同一币种共享覆盖各提醒游标的 K 线窗口。接近态可另取批量现价，涨破和跌破仍使用 K 线窗口。
 
 **明确不做（第二批候选，用户未选）**：24h 涨跌幅提醒、新高新低、均线交叉、RSI 极值、桌面小组件、月线。
 
@@ -61,12 +63,13 @@
   createdAt: 1796460000000,
   lastFiredAt: null,          // 上次正式触发时间戳（冷却判断）
   lastProxiedAt: null,        // 上次接近提醒时间戳
-  lastCheckAt: null,          // 上次被检查的时间戳（穿越检测窗口起点，全局游标更好，见下）
+  lastCheckAt: null,          // 最后处理的已收盘 K 线的收盘时间（毫秒）
+  lastCheckPrice: null,       // 同一根 K 线的收盘价
 }
-// 每提醒各自记 lastCheckAt（新建时=当前时间，防止新提醒立刻用全历史误触发）
+// 每条提醒各自保存游标。新建时从 createdAt 所在分钟开始初始化。
 
 // STORE.get('alertHistory')  默认 []，unshift 新记录，超 100 条裁断
-// { id, alertId, symbol, kind:'fire'|'proxy', price, at }
+// { id, alertId, symbol, kind:'fire'|'proxy', target, observedPrice, barCloseAt, at }
 
 // STORE.get('alertsMeta')  { paused:false, dndStart:'23:00', dndEnd:'08:00', dndEnabled:true }
 ```
@@ -75,31 +78,32 @@
 
 | 文件 | 职责 |
 |---|---|
-| `js/alerts.js`（新建） | 规则引擎：`Alerts.checkAll()`（遍历 enabled 提醒 → 拉窗口 K 线 → 穿越判定 → 冷却/免打扰过滤 → 写历史 + 调原生通知）；`Alerts.add/remove/toggle`；供 UI 与原生层调用 |
-| `js/api.js` | `fetchKlines` 加可选 startTime 参数 |
+| `js/alerts.js`（新建） | 网页规则与调试入口。`Alerts.checkAll()` 拉取窗口 K 线并按规则写历史，`Alerts.add/remove/toggle` 供网页界面调用。APK 界面通过 Capacitor 桥接使用原生提醒状态 |
+| `js/api.js` | `fetchKlines` 支持可选毫秒 `startTime`、`endTime` |
 | `js/views/kline.js` | K 线页顶栏加铃铛按钮 → 底部弹层"设提醒"（方向二选一 + 目标价输入 + 确认）；复用 sheet 样式（`.kl-sheet` 族），或按美化后的新样式体系 |
 | `js/views/settings.js` | 提醒管理区：列表（开关/删除）、免打扰时段、一键暂停、触发历史入口 |
-| `capacitor/`（APK 阶段） | WorkManager 每日/15min 调度 → WebView 不可见时用 **native 侧最小实现**：直接 OkHttp 调 REST + 本地通知（不要试图在后台唤起 WebView——Android 会杀）；通知点击 deeplink 打开 App 并 `#/kline/<SYM>` |
-| `AndroidManifest.xml` | `POST_NOTIFICATIONS`、`FOREGROUND_SERVICE` 不需要（B 方案无前台服务）；通知渠道 `alerts` importance HIGH（横幅） |
+| `Binance-Android/android/app` | 注册一个唯一的周期任务，将重复间隔设为 15 分钟。Worker 原生调用 REST 并发送本地通知。点击通知后打开 App，并将 `#/kline/<SYM>` 交给前台路由 |
+| `Binance-Android/android/app/src/main/AndroidManifest.xml` | 声明 `POST_NOTIFICATIONS`，Android 13+ 在前台运行时申请。`alerts` 通知渠道初始为 `IMPORTANCE_HIGH`，实际横幅由系统和频道设置决定 |
 
-**关键架构决策（已定，勿改）**：后台检查逻辑在 **原生侧独立实现**（Kotlin/Java 调 REST + 穿越判定 + 本地通知），**不依赖 WebView 存活**。`js/alerts.js` 的规则语义必须与原生实现一致（穿越判定、冷却、免打扰），建议把"判定纯函数"在 JS 里写一份并留注释标明原生侧要镜像实现；两侧共用 STORE（SharedPreferences/文件）不现实——原生侧只读提醒配置的导出 JSON（App 内修改提醒时同步写一份 `alerts-export.json` 到 Capacitor Files 目录，原生轮询读它），历史写回由原生追加进同一文件，App 前台启动时读回归 STORE。这是 B 方案下最省电可靠的做法。
+浏览器用 STORE 验证纯规则。APK 的提醒配置、游标和历史由原生层统一读写，界面通过 Capacitor 桥接增删提醒及读取状态，Worker 直接使用同一份应用私有状态。对界面写入和 Worker 更新进行串行化，并原子保存配置与游标，避免整份 JSON 后写覆盖先写。网页与原生共享同一组穿越、冷却和免打扰测试用例。原生检查以历史记录和通知发送状态区分系统权限拒绝、渠道静默和业务静默。 [Android 通知权限](https://developer.android.com/develop/ui/views/notifications/notification-permission)
 
 ## 6. 网页开发期验证（打包前）
 
 打包前在网页里验证规则引擎与 UI：
-- `js/alerts.js` 加 `Alerts.startPolling(intervalMs)`（`setInterval` 调 `checkAll`，网页开发期用，**不进 APK**——APK 用原生 WorkManager）
+- `js/alerts.js` 加 `Alerts.startPolling(intervalMs)`，普通浏览器开发期运行 `setInterval`，APK 内由原生 Worker 检查。
 - 设置页临时入口"立即检查一次"按钮（调 `checkAll`），便于人工验证穿越/冷却/免打扰
 - 单测：`tests/alerts.test.mjs`（穿越判定、冷却、免打扰时段、历史裁断——纯函数，node --test 可测，记得双模式导出）
 
 ## 7. 任务拆解（建议顺序）
 
-1. **基线提交**：先提交美化改动（见 §0）
-2. **数据模型 + 纯函数**：`js/alerts.js` 判定函数（穿越/冷却/免打扰）+ `tests/alerts.test.mjs`（TDD，手算用例）
-3. **API 扩展**：fetchKlines startTime
+1. **确认基线**：记录当前美化网页和对应 APK，复核改动范围（见 §0）。
+2. **数据模型与纯函数**：`js/alerts.js` 判定函数与 `tests/alerts.test.mjs`，覆盖创建时基线、瞬间越界后回撤、失败重试游标、冷却、跨午夜免打扰和历史裁断。
+3. **API 扩展**：`fetchKlines` 支持毫秒时间范围，验证原有调用。
 4. **K 线页设提醒 UI** + 设置页管理区 + 历史
 5. **网页轮询 + 立即检查按钮**：浏览器全流程人工验证（设一个 1 分钟内会触发的价 → 等检查 → 看历史/通知 API 调用）
-6. **APK 阶段（另行立项也行）**：Capacitor 壳 + 原生 WorkManager 镜像实现 + 通知渠道 + deeplink
-7. **验收清单**：设 5 分钟内必触发的提醒 → 收到横幅 → 点通知落 K 线页 → 历史有记录 → 冷却期内不重复 → 免打扰时段只入历史
+6. **APK 阶段**：在现有 Capacitor 工程实现原生规则、持久化、WorkManager、通知权限和路由。
+7. **即时功能验收**：用调试入口触发一次原生检查，构造已越界的 K 线，检查横幅、历史、通知点击落 K 线、冷却和免打扰。拒绝通知权限时检查历史仍能写入。
+8. **后台验收**：真机授权通知后退到后台，等待实际的 WorkManager 执行并查看日志和记录，再验证间隔内越界并回撤的场景。以实际调度结果记录延迟。
 
 ## 8. 硬约束（同 HANDOFF.md，重申）
 

@@ -256,6 +256,11 @@
     s.symEl.addEventListener('click', openSymSheet);
     top.appendChild(s.symEl);
 
+    top.appendChild(global.AlertsUI.createTrigger(function () {
+      if (state !== s || !s.alive) return;
+      s.closeAlertEditor = global.AlertsUI.openEditor(wrap, s.symbol);
+    }));
+
     s.starBtn = el('button', 'kl-star');
     s.starBtn.type = 'button';
     s.starBtn.addEventListener('click', toggleStar);
@@ -1407,6 +1412,7 @@
     var s = state;
     if (!s) return;
     s.alive = false;
+    if (s.closeAlertEditor) s.closeAlertEditor();
     global.removeEventListener('schemechange', onSchemeChange);
     /* 币种弹层是共享组件：文档级监听与 DOM 由 SymSheet.close() 收走 */
     if (global.SymSheet) global.SymSheet.close();

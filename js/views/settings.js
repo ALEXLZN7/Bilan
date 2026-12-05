@@ -141,6 +141,8 @@
     secColor.appendChild(buildSchemeRow('green-up', '绿涨红跌', 'A股配色 · 上涨绿 / 下跌红'));
     body.appendChild(secColor);
 
+    s.unmountAlerts = global.AlertsUI.mountSettings(body);
+
     /* ② 自选管理 */
     var secWl = el('section', 'st-sec');
     secWl.appendChild(el('div', 'st-sec-title', '自选管理'));
@@ -154,6 +156,7 @@
 
     /* ④ 清空缓存 */
     body.appendChild(buildCacheSec());
+    body.appendChild(buildAboutSec());
 
     wrap.appendChild(body);
     root.appendChild(wrap);
@@ -309,6 +312,41 @@
     return sec;
   }
 
+  function buildAboutSec() {
+    var sec = el('section', 'st-sec');
+    sec.appendChild(el('div', 'st-sec-title', '关于与开源许可'));
+    var note = el('div', 'st-note st-about');
+    var owner = el('p');
+    owner.appendChild(el('strong', '', document.title));
+    owner.appendChild(document.createTextNode(' · 自研部分 © 2026 Alex 7 Bismarck'));
+    note.appendChild(owner);
+    note.appendChild(el('p', '', '独立开发的行情工具，与币安官方无关联。'));
+
+    var chart = el('p');
+    chart.appendChild(el('strong', '', 'TradingView Lightweight Charts™ 5.0.9'));
+    chart.appendChild(el('br'));
+    chart.appendChild(document.createTextNode('Copyright (с) 2025 '));
+    var tradingView = el('a', '', 'TradingView, Inc.');
+    tradingView.href = 'https://www.tradingview.com/';
+    chart.appendChild(tradingView);
+    note.appendChild(chart);
+
+    var links = el('div', 'st-license-links');
+    var licenses = [
+      ['图表库 Apache 2.0 许可', 'Lightweight-Charts-LICENSE.txt'],
+      ['图表库原始 NOTICE', 'Lightweight-Charts-NOTICE.txt']
+    ];
+    if (global.Capacitor?.isNativePlatform?.()) licenses.push(['Android 开源许可汇总', 'Android-Open-Source.txt']);
+    licenses.forEach(function (license) {
+      var link = el('a', '', license[0]);
+      link.href = 'licenses/' + license[1];
+      links.appendChild(link);
+    });
+    note.appendChild(links);
+    sec.appendChild(note);
+    return sec;
+  }
+
   /* ---------- ④ 清空缓存（二次确认） ---------- */
 
   function buildCacheSec() {
@@ -390,6 +428,7 @@
     var s = state;
     if (!s) return;
     s.alive = false;
+    if (s.unmountAlerts) s.unmountAlerts();
     if (s.confirmTimer) { global.clearTimeout(s.confirmTimer); s.confirmTimer = null; }
     state = null;
   }

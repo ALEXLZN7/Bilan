@@ -20,7 +20,7 @@
 @media (min-width: 720px) {
   .st {
     width: 100%;
-    max-width: 520px;
+    max-width: var(--app-width);
     margin: 0 auto;
     border-left: 1px solid var(--border);
     border-right: 1px solid var(--border);
@@ -33,27 +33,29 @@
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 48px;
-  padding: 0 10px;
+  gap: 11px;
+  height: 56px;
+  padding: 0 var(--gutter);
+  background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
 
 .st-back {
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  background: none;
-  border: 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
   color: var(--text);
   cursor: pointer;
 }
 .st-back:active { opacity: 0.6; }
 
-.st-title { font-size: 16px; font-weight: 700; }
+.st-title { font-size: 18px; font-weight: 700; }
 
 /* ---------- 分区 ---------- */
 
@@ -63,13 +65,12 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  padding-bottom: env(safe-area-inset-bottom);
 }
 
-.st-sec { padding: 4px 14px 16px; border-bottom: 1px solid var(--border); }
-.st-sec:last-child { border-bottom: 0; }
+.st-sec { padding: 14px var(--gutter) 4px; }
+.st-sec:last-child { padding-bottom: 18px; }
 
-.st-sec-title { padding: 12px 0 8px; font-size: 12px; color: var(--text-dim); }
+.st-sec-title { padding: 0 0 8px; font-size: 14px; font-weight: 700; color: var(--text); }
 
 /* ---------- 通用设置行 ---------- */
 
@@ -77,11 +78,11 @@
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 11px 12px;
-  background: var(--panel);
+  gap: 8px;
+  padding: 13px 10px;
+  background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius);
   color: var(--text);
   font-size: 14px;
   font-family: inherit;
@@ -89,11 +90,11 @@
   cursor: pointer;
 }
 .st-row + .st-row { margin-top: 8px; }
-.st-row:active { border-color: #2b3139; }
+.st-row:active { background: var(--panel); }
 
 .st-row-info { flex: 1; min-width: 0; }
 .st-row-label { font-size: 14px; font-weight: 600; }
-.st-row-sub { margin-top: 2px; font-size: 11px; color: var(--text-dim); line-height: 1.5; }
+.st-row-sub { margin-top: 3px; font-size: 12px; color: var(--text-dim); line-height: 1.5; }
 
 /* 选中态：金边 + 右侧 ✓ */
 .st-row .st-check {
@@ -103,7 +104,7 @@
   font-weight: 700;
   visibility: hidden;
 }
-.st-row.selected { border-color: var(--accent); }
+.st-row.selected { border-color: var(--accent-border); background: var(--accent-bg); }
 .st-row.selected .st-check { visibility: visible; }
 
 /* ---------- ① 涨跌色：预览 chip 固定展示各方案自身的配色 ---------- */
@@ -111,7 +112,7 @@
 .st-preview { flex-shrink: 0; display: flex; gap: 6px; }
 
 .st-chip {
-  min-width: 58px;
+  min-width: 53px;
   padding: 4px 6px;
   border-radius: 6px;
   text-align: center;
@@ -132,12 +133,14 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 12px;
-  background: var(--panel);
+  padding: 7px 10px;
+  background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
 }
-.st-wl-row + .st-wl-row { margin-top: 8px; }
+.st-wl-row:first-child { border-radius: var(--radius) var(--radius) 0 0; }
+.st-wl-row:last-child { border-radius: 0 0 var(--radius) var(--radius); }
+.st-wl-row:only-child { border-radius: var(--radius); }
+.st-wl-row + .st-wl-row { border-top: 0; }
 
 .st-wl-idx {
   flex-shrink: 0;
@@ -161,13 +164,13 @@
 .st-wl-ops { flex-shrink: 0; display: flex; gap: 6px; }
 
 .st-wl-btn {
-  width: 30px;
-  height: 30px;
+  width: 36px;
+  height: 38px;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0;
-  background: var(--bg);
+  background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
   color: var(--text);
@@ -176,7 +179,7 @@
   line-height: 1;
   cursor: pointer;
 }
-.st-wl-btn:disabled { opacity: 0.3; cursor: default; }
+.st-wl-btn:disabled { opacity: 0.45; cursor: default; }
 .st-wl-btn:not(:disabled):active { border-color: #2b3139; transform: scale(0.94); }
 .st-wl-del { color: #F6465D; }
 
@@ -194,9 +197,14 @@
 
 /* ---------- ③ 数据源说明 ---------- */
 
-.st-note { padding: 0 2px; }
-.st-note p { margin-bottom: 8px; font-size: 12px; color: var(--text-dim); line-height: 1.7; }
+.st-note { padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.st-note p { margin-bottom: 6px; font-size: 12px; color: var(--text-dim); line-height: 1.7; }
+.st-note p:last-child { margin-bottom: 0; }
 .st-note strong { color: var(--text); font-weight: 600; }
+
+.st-about a { color: var(--accent); text-underline-offset: 2px; }
+.st-license-links { display: flex; flex-wrap: wrap; column-gap: 14px; text-align: left; }
+.st-license-links a { display: inline-flex; align-items: center; min-height: 40px; font-size: 12px; }
 
 /* ---------- ④ 清空缓存 ---------- */
 
@@ -205,7 +213,8 @@
 
 .st-danger {
   flex-shrink: 0;
-  padding: 7px 14px;
+  min-height: 40px;
+  padding: 6px 10px;
   background: none;
   border: 1px solid #F6465D;
   border-radius: 8px;
@@ -219,3 +228,10 @@
 
 /* 待确认态：实心红 + 文案换"确认清空？"（settings.js），3 秒不点自动回退 */
 .st-danger.armed { background: #F6465D; color: #fff; }
+
+@media (max-width: 359px) {
+  .st-preview { gap: 4px; }
+  .st-chip { min-width: 44px; padding-inline: 3px; }
+  .st-wl-ops { gap: 4px; }
+  .st-wl-btn { width: 32px; }
+}

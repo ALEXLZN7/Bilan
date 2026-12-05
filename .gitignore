@@ -5,3 +5,16 @@
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# 本地交接文档（含本机路径，不入库）
+HANDOFF-OpenCode.md
+
+# Android 构建产物
+android/www/
+android/dist/
+android/node_modules/
+android/android/.gradle/
+android/android/app/build/
+android/android/build/
+android/android/local.properties
+android/android/.idea/

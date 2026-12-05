@@ -1,16 +1,25 @@
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
 :root {
-  --bg: #0b0e11;
-  --panel: #12161c;
-  --border: #1e2329;
-  --text: #eaecef;
-  --text-dim: #848e9c;
+  color-scheme: dark;
+  --bg: #111724;
+  --surface: #151e2e;
+  --panel: #1b263a;
+  --border: #2c3850;
+  --text: #f0f3fa;
+  --text-dim: #a6b1c3;
   --up: #F6465D;    /* 红涨 */
   --down: #0ECB81;  /* 绿跌 */
   --up-bg: rgba(246, 70, 93, 0.12);    /* 涨跌色淡底：随 --up/--down 一起被 ColorScheme 切换（settings.js） */
   --down-bg: rgba(14, 203, 129, 0.12);
-  --accent: #F0B90B;
+  --accent: #f3c96a;
+  --accent-bg: #322b20;
+  --accent-border: #725a35;
+  --plot-bg: #0b0e11;
+  --gutter: clamp(10px, 3.5vw, 18px);
+  --app-width: 584px;
+  --radius: 13px;
+  --font-numeric: "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
 html, body { height: 100%; }
@@ -20,9 +29,102 @@ body {
   flex-direction: column;
   background: var(--bg);
   color: var(--text);
-  font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
   font-size: 14px;
   overflow: hidden;
+}
+
+:where(button, input):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+#view-root {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-nav {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  height: calc(67px + env(safe-area-inset-bottom));
+  padding: 7px var(--gutter) calc(7px + env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+.app-nav[hidden] { display: none; }
+
+@media (min-width: 720px) {
+  body {
+    background: radial-gradient(ellipse at 50% 0%, #28354d 0%, #191f30 42%, #0e1320 85%);
+  }
+
+  .app-nav {
+    width: 100%;
+    max-width: var(--app-width);
+    margin: 0 auto;
+    border-right: 1px solid var(--border);
+    border-left: 1px solid var(--border);
+  }
+}
+
+.app-nav button {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.app-nav-icon {
+  width: 18px;
+  height: 18px;
+  display: block;
+  color: inherit;
+}
+
+.app-nav [data-view="markets"] .app-nav-icon {
+  background: currentColor;
+  clip-path: polygon(0 79%, 29% 46%, 53% 61%, 86% 19%, 66% 19%, 66% 8%, 100% 8%, 100% 42%, 89% 42%, 89% 31%, 55% 75%, 31% 61%, 8% 88%);
+}
+
+.app-nav [data-view="data"] .app-nav-icon {
+  background: currentColor;
+  clip-path: polygon(6% 63%, 26% 63%, 26% 88%, 40% 88%, 40% 39%, 60% 39%, 60% 88%, 74% 88%, 74% 14%, 94% 14%, 94% 100%, 6% 100%);
+}
+
+.app-nav [data-view="settings"] .app-nav-icon {
+  background: currentColor;
+  clip-path: polygon(39% 5%, 61% 5%, 65% 19%, 77% 24%, 89% 18%, 100% 37%, 89% 47%, 89% 55%, 100% 65%, 89% 84%, 76% 78%, 65% 83%, 61% 97%, 39% 97%, 35% 83%, 24% 78%, 11% 84%, 0% 65%, 11% 55%, 11% 47%, 0% 37%, 11% 18%, 23% 24%, 35% 19%);
+  mask-image: radial-gradient(circle, transparent 22%, #000 24%);
+}
+
+.app-nav button:active { color: var(--text); }
+.app-nav button[aria-current="page"] {
+  color: var(--accent);
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+}
+
+@media (hover: hover) {
+  .app-nav button:not([aria-current]):hover { background: var(--panel); color: var(--text); }
 }
 
 header {
