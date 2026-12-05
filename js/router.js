@@ -58,10 +58,24 @@
   function dispatch() {
     var parsed = parseHash(global.location.hash);
 
-    // 未知路由回 markets；markets 未注册时不接管（旧版页面继续生效）
+    // 空 hash（# 或无 hash）被 parseHash 归一为 markets：若已注册则正常渲染，
+    // 不回写 URL（地址栏保持空 hash 是有意为之，避免无谓改写地址栏）。
+    // 未知路由回 markets；markets 未注册时不接管（旧版页面继续生效）。
     if (!parsed || !VIEWS[parsed.name]) {
       if (VIEWS.markets) {
-        global.location.hash = '#/markets';
+        // history-safe 重定向：location.hash = ... 会压入新历史条目，
+        // 返回键会退回未知路由、再次触发重定向，返回键"自锁"。
+        // replaceState 替换当前条目不新增历史；它不触发 hashchange，需手动派发。
+        var redirected = false;
+        try {
+          global.history.replaceState(null, '', '#/markets');
+          redirected = global.location.hash === '#/markets';
+        } catch (e) { /* 受限环境（如某些 file:// 场景）走下方兜底 */ }
+        if (redirected) {
+          dispatch();
+        } else {
+          global.location.hash = '#/markets'; // 兜底：宁压历史也不同步递归
+        }
         return;
       }
       return;
@@ -80,13 +94,19 @@
     }
 
     var root = rootEl();
-    if (!root) return; // 无挂载点（理论上不会发生）
+    if (!root) {
+      // 旧视图已销毁但无处渲染：清空状态，保证下次导航能重新派发
+      current = null;
+      return;
+    }
 
     try {
       VIEWS[parsed.name].render(parsed.params, root);
       current = parsed;
     } catch (e) {
-      /* 渲染失败保持页面可用，不抛出 */
+      // render 抛错时旧视图已被 destroy，若保留 current 会指向已销毁视图，
+      // 同名路由因重复判定被 early-return 而永久卡死——必须清空。
+      current = null;
     }
   }
 
@@ -98,7 +118,9 @@
   function go(hash) {
     var target = normalizeHash(hash);
     if (global.location.hash === target) {
-      dispatch(); // hash 未变化时 hashchange 不触发，手动派发
+      // 同 hash 时 hashchange 不触发，手动派发一次。这并非总是空操作：
+      // 已注册视图由 dispatch 的重复判定跳过（幂等）；未知 hash 则会触发 markets 重定向。
+      dispatch();
     } else {
       global.location.hash = target; // 触发 hashchange -> dispatch
     }

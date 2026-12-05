@@ -74,6 +74,13 @@
   }
 
   function set(key, val) {
+    if (val === undefined) {
+      // undefined 无法 JSON 序列化（stringify 返回 undefined，setItem 会写脏值）：
+      // 明确走删除分支，返回 false 表示未持久化。
+      memFallback.delete(key);
+      try { backend.removeItem(key); } catch (e) { /* 静默 */ }
+      return false;
+    }
     try {
       backend.setItem(key, JSON.stringify(val));
       memFallback.delete(key); // backend 恢复可用后，清掉旧降级值
@@ -97,11 +104,10 @@
     get: get,
     set: set,
     reset: reset,
-    _backend: backend,
     _defaultBackend: defaultBackend
   };
 
-  // _backend 替换后仍指向同一个 backend 对象：用 getter 同步
+  // _backend 可替换：赋值时同步内部 backend 引用并清空降级缓存
   Object.defineProperty(STORE, '_backend', {
     get: function () { return backend; },
     set: function (b) { backend = b || makeMemBackend(); memFallback.clear(); }

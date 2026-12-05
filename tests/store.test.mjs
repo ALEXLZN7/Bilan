@@ -75,6 +75,15 @@ test('storage that throws -> silent in-memory fallback, no throw', () => {
   assert.deepEqual(STORE.get('watchlist'), ['BTCUSDT', 'ETHUSDT', 'BNBUSDT']);
 });
 
+test('set(key, undefined) removes the key and reports failure', () => {
+  const backend = new MapStorage();
+  STORE._backend = backend;
+  STORE.set('watchlist', ['SOLUSDT']);
+  assert.equal(STORE.set('watchlist', undefined), false);
+  assert.equal(backend.getItem('watchlist'), null); // 不写脏值 "undefined"
+  assert.deepEqual(STORE.get('watchlist'), ['BTCUSDT', 'ETHUSDT', 'BNBUSDT']);
+});
+
 test('default backend works in node (no localStorage) without throwing', () => {
   STORE._backend = STORE._defaultBackend();
   STORE.reset();
