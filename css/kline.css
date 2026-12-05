@@ -53,7 +53,20 @@
 }
 .kl-back:active { opacity: 0.6; }
 
-.kl-sym { font-size: 16px; font-weight: 700; }
+.kl-sym {
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.kl-sym::after {
+  content: '▾';
+  margin-left: 4px;
+  font-size: 10px;
+  color: var(--text-dim);
+}
+.kl-sym:active { opacity: 0.7; }
 .kl-sym-quote { color: var(--text-dim); font-weight: 400; font-size: 13px; }
 
 .kl-star {
@@ -118,7 +131,7 @@
   padding: 6px 14px 8px;
 }
 
-.kl-stat label {
+.kl-stat-name {
   display: block;
   margin-bottom: 2px;
   font-size: 10px;
@@ -126,7 +139,7 @@
   white-space: nowrap;
 }
 
-.kl-stat span {
+.kl-stat-val {
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -454,6 +467,81 @@
 .kl-chip.locked { opacity: 0.85; cursor: default; }
 .kl-chip.full { opacity: 0.4; cursor: default; }
 .kl-chip.full:active { transform: none; }
+
+/* ---------- 币种切换底部弹层 ---------- */
+
+.kl-sym-search {
+  flex-shrink: 0;
+  padding: 8px 16px 4px;
+}
+
+.kl-sym-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 38px;
+  padding: 0 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 19px;
+  color: var(--text);
+  font-size: 14px;
+  font-family: inherit;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.kl-sym-input:focus { border-color: var(--accent); }
+.kl-sym-input::placeholder { color: var(--text-dim); }
+.kl-sym-input::-webkit-search-cancel-button { -webkit-appearance: none; }
+
+.kl-sym-list {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px 8px 8px;
+}
+
+.kl-sym-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 10px;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 15px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.kl-sym-item:active { background: #1a2029; }
+.kl-sym-item.on { color: var(--accent); font-weight: 600; }
+
+.kl-sym-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kl-sym-price {
+  flex-shrink: 0;
+  color: var(--text-dim);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.kl-sym-empty {
+  padding: 36px 16px;
+  text-align: center;
+  color: var(--text-dim);
+  font-size: 13px;
+}
 
 /* ---------- 涨跌统计条（今日 | 7天 | 30天 | 90天 | 180天 | 1年） ---------- */
 

@@ -1,11 +1,11 @@
 'use strict';
 
-/* ========= K线视图：#/kline/:symbol（价格头部 + 周期条 + 指标 + 图表） =========
+/* ========= K线视图：#/kline/:symbol（价格头部 + 周期条 + 指标 + 图表 + 币种切换） =========
  *
  * 契约（router.js）：
  *   ROUTE.register('kline', Views.kline)
  *   render(params, root)   params.symbol 来自 hash；渲染进 #view-root
- *   destroy()              关 WS、清定时器、移除图表（router 切走时调用；
+ *   destroy()              关 WS、清定时器、移除图表、摘弹层文档级监听（router 切走时调用；
  *                          已在 kline 页时切币/切周期会先 destroy 旧流旧图再重建）
  *
  * 数据：
@@ -17,6 +17,7 @@
  *   IND.*                            主图/副图指标计算（js/indicators.js）
  *   STORE('indicatorCfg')            指标配置 { main, subs }，即存即渲染全局生效
  *   STORE('watchlist')               自选星标增删
+ *   API.fetchPrices()                币种切换弹层搜索源（USDT 对全量，懒加载，会话内缓存）
  *   schemechange 事件                设置页切涨跌色后通知本页重建图表（canvas 色换方案）
  *
  * 指标：
@@ -181,6 +182,7 @@
 
   var state = null;
   var cnyCache = null;   // { rate, ts } 会话内缓存（localStorage 为跨会话缓存）
+  var symList = null;    // fetchPrices 的 USDT 对缓存（币种切换弹层搜索用，会话内复用）
 
   /* 时间标签统一 Asia/Shanghai（Intl 格式化，不位移时间戳） */
   var FMT_HM = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -198,14 +200,18 @@
 
   function baseOf(sym) { return sym.replace(/USDT$/, ''); }
 
+  function isUSDT(sym) {
+    return typeof sym === 'string' && sym.slice(-4) === 'USDT';
+  }
+
   function isIntraday(itv) { return itv !== '1d' && itv !== '1w'; }
 
   /* ---------- 骨架 ---------- */
 
   function statCell(parent, label) {
     var cell = el('div', 'kl-stat');
-    cell.appendChild(el('label', '', label));
-    var val = el('span', '', '--');
+    cell.appendChild(el('span', 'kl-stat-name', label));
+    var val = el('span', 'kl-stat-val', '--');
     cell.appendChild(val);
     parent.appendChild(cell);
     return val;
@@ -229,6 +235,9 @@
     top.appendChild(back);
 
     s.symEl = el('div', 'kl-sym');
+    s.symEl.setAttribute('role', 'button');
+    s.symEl.setAttribute('aria-label', '切换币种');
+    s.symEl.addEventListener('click', openSymSheet);
     top.appendChild(s.symEl);
 
     s.starBtn = el('button', 'kl-star');
@@ -354,6 +363,46 @@
     s.sheet.appendChild(sheetHead);
     s.sheet.appendChild(sheetBody);
 
+    /* 币种切换底部弹层 + 遮罩（顶栏币对名点击 → 搜索并跳到该币 K 线） */
+    s.symSheetMask = el('div', 'kl-sheet-mask hidden');
+    s.symSheetMask.addEventListener('click', closeSymSheet);
+    s.symSheet = el('div', 'kl-sheet hidden');
+
+    var symHead = el('div', 'kl-sheet-head');
+    symHead.appendChild(el('div', 'kl-sheet-title', '切换币种'));
+    var symClose = el('button', 'kl-sheet-close', '✕');
+    symClose.type = 'button';
+    symClose.setAttribute('aria-label', '关闭');
+    symClose.addEventListener('click', closeSymSheet);
+    symHead.appendChild(symClose);
+
+    var symSearch = el('div', 'kl-sym-search');
+    s.symInput = document.createElement('input');
+    s.symInput.className = 'kl-sym-input';
+    s.symInput.type = 'search';
+    s.symInput.placeholder = '搜索币种，如 BTC';
+    s.symInput.setAttribute('autocomplete', 'off');
+    s.symInput.setAttribute('spellcheck', 'false');
+    s.symInput.addEventListener('input', runSymFilter);
+    s.symInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();   // 输入框内已关弹层，不再冒泡到文档级 Esc
+        closeSymSheet();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        var first = s.symResults.querySelector('.kl-sym-item');
+        if (first) first.click();
+      }
+    });
+    symSearch.appendChild(s.symInput);
+
+    s.symResults = el('div', 'kl-sym-list');
+
+    s.symSheet.appendChild(symHead);
+    s.symSheet.appendChild(symSearch);
+    s.symSheet.appendChild(s.symResults);
+
     wrap.appendChild(top);
     wrap.appendChild(head);
     wrap.appendChild(stats);
@@ -364,6 +413,8 @@
     wrap.appendChild(pchg);
     wrap.appendChild(s.sheetMask);
     wrap.appendChild(s.sheet);
+    wrap.appendChild(s.symSheetMask);
+    wrap.appendChild(s.symSheet);
     root.appendChild(wrap);
 
     s.wrap = wrap;
@@ -453,6 +504,150 @@
     paintStar();
   }
 
+  /* ---------- 币种切换底部弹层 ---------- */
+
+  /* 数据源同行情页搜索：fetchPrices 全量 USDT 对，懒加载，会话内复用；
+   * 价格 ≤0（已下架/停牌）不进结果，避免点进无数据的 K 线页 */
+  function ensureSymList() {
+    if (symList) return;
+    API.fetchPrices().then(function (arr) {
+      var out = [];
+      for (var i = 0; i < arr.length; i++) {
+        if (isUSDT(arr[i].symbol) && +arr[i].price > 0) {
+          out.push({ symbol: arr[i].symbol, price: +arr[i].price });
+        }
+      }
+      symList = out.length ? out : null;   // 异常空响应不缓存，下次打开重试
+      var s = state;
+      if (s && s.alive && s.symSheetOpen) runSymFilter();   // 弹层开着：就绪即出结果
+    }).catch(function () {
+      symList = null;
+      var s = state;
+      if (s && s.alive && s.symSheetOpen) {
+        s.symResults.innerHTML = '';
+        s.symResults.appendChild(el('div', 'kl-sym-empty', '币种列表加载失败，请关闭后重开'));
+      }
+    });
+  }
+
+  function openSymSheet() {
+    var s = state;
+    if (!s || !s.alive || s.symSheetOpen) return;
+    s.symSheetOpen = true;
+    s.symInput.value = '';
+    s.symSheet.classList.remove('hidden');
+    s.symSheetMask.classList.remove('hidden');
+    runSymFilter();
+    ensureSymList();
+    /* 返回键关闭：压入哨兵历史条目（URL 与当前页相同）。
+     * popstate 只关弹层；URL 不变 → 不触发 hashchange，路由原地不动 */
+    try {
+      global.history.pushState({ klSheet: true }, '');
+      s.symPushed = true;
+    } catch (e) {
+      s.symPushed = false;   // 受限环境：返回键走正常导航，弹层仍可用
+    }
+    try { s.symInput.focus(); } catch (e) { /* 聚焦失败不影响 */ }
+  }
+
+  function hideSymSheet() {
+    var s = state;
+    if (!s || !s.symSheet) return;
+    s.symSheetOpen = false;
+    s.symSheet.classList.add('hidden');
+    s.symSheetMask.classList.add('hidden');
+  }
+
+  /* 遮罩 / Esc / 关闭按钮：关弹层并消费哨兵条目（back 到同 URL，只触发 popstate） */
+  function closeSymSheet() {
+    var s = state;
+    if (!s || !s.symSheet) return;
+    var wasOpen = s.symSheetOpen;
+    hideSymSheet();
+    if (wasOpen && s.symPushed) {
+      s.symPushed = false;
+      try { global.history.back(); } catch (e) { /* 受限环境忽略 */ }
+    }
+  }
+
+  /* 返回键（popstate）：只关弹层，留在本页 */
+  function onSymPopState() {
+    var s = state;
+    if (!s || !s.alive || !s.symSheetOpen) return;
+    s.symPushed = false;   // 哨兵条目已随返回键消费
+    hideSymSheet();
+  }
+
+  function onDocKeydown(e) {
+    var s = state;
+    if (!s || !s.alive || e.key !== 'Escape' || !s.symSheetOpen) return;
+    e.preventDefault();
+    closeSymSheet();
+  }
+
+  /* 前缀优先过滤（同行情页搜索口径），最多 12 条；当前币标黄，点击只关弹层 */
+  function runSymFilter() {
+    var s = state;
+    if (!s || !s.symResults) return;
+    var q = s.symInput.value.trim().toUpperCase();
+    s.symResults.innerHTML = '';
+
+    if (!q) {
+      s.symResults.appendChild(el('div', 'kl-sym-empty', '输入币种名称或代码，如 BTC'));
+      return;
+    }
+    if (!symList) {
+      s.symResults.appendChild(el('div', 'kl-sym-empty', '币种列表加载中…'));
+      return;
+    }
+
+    var starts = [];
+    var contains = [];
+    for (var i = 0; i < symList.length; i++) {
+      var at = symList[i].symbol.indexOf(q);
+      if (at < 0) continue;
+      if (at === 0) starts.push(symList[i]); else contains.push(symList[i]);
+    }
+    var hits = starts.concat(contains).slice(0, 12);
+
+    if (!hits.length) {
+      s.symResults.appendChild(el('div', 'kl-sym-empty', '没有匹配的 USDT 交易对'));
+      return;
+    }
+
+    var frag = document.createDocumentFragment();
+    for (var j = 0; j < hits.length; j++) {
+      var it = hits[j];
+      var row = el('button', 'kl-sym-item' + (it.symbol === s.symbol ? ' on' : ''));
+      row.type = 'button';
+      row.dataset.symbol = it.symbol;
+
+      var nm = el('span', 'kl-sym-name');
+      nm.appendChild(document.createTextNode(baseOf(it.symbol)));
+      nm.appendChild(el('span', 'kl-sym-quote', '/USDT'));
+
+      row.appendChild(nm);
+      row.appendChild(el('span', 'kl-sym-price', isFinite(it.price) ? FMT.fmtPrice(it.price) : '--'));
+      row.addEventListener('click', function () { pickSymbol(this.dataset.symbol); });
+      frag.appendChild(row);
+    }
+    s.symResults.appendChild(frag);
+  }
+
+  /* 选中币种：哨兵条目原地改写为目标路由（不额外压栈），再手动派发 → destroy 重建新币页。
+   * replaceState 不触发 hashchange，ROUTE.go 见 hash 已相等会走手动 dispatch */
+  function pickSymbol(sym) {
+    var s = state;
+    if (!s || !s.alive || !sym) return;
+    if (sym === s.symbol) { closeSymSheet(); return; }
+    hideSymSheet();
+    s.symPushed = false;
+    try {
+      global.history.replaceState(null, '', '#/kline/' + sym);
+    } catch (e) { /* 受限环境：退回普通导航，哨兵条目留在栈里无实害 */ }
+    if (global.ROUTE) global.ROUTE.go('#/kline/' + sym);
+  }
+
   /* ---------- 头部：现价 / 24h / CNY ---------- */
 
   function paintLivePrice(price) {
@@ -481,7 +676,7 @@
     if (s.t24 && s.t24.open > 0) {
       var pct = (price - s.t24.open) / s.t24.open * 100;
       s.pctEl.textContent = FMT.fmtPct(pct);
-      s.pctEl.className = 'kl-pct ' + (pct >= 0 ? 'up' : 'down');
+      s.pctEl.className = 'kl-pct ' + (pct > 0 ? 'up' : pct < 0 ? 'down' : 'dim');
       // 现价刷新 24h 极值（REST 30s 一次太粗）
       if (price > s.t24.high) s.t24.high = price;
       if (s.t24.low > 0 && price < s.t24.low) s.t24.low = price;
@@ -1312,10 +1507,14 @@
       mainSeries: [], subMap: {}, subPaneOf: {}, subLegendRows: [],
       ro: null,
       indBar: null, legendEl: null, subLegend: null,
-      sheet: null, sheetMask: null, mainGroup: null, subGroup: null, subCount: null
+      sheet: null, sheetMask: null, mainGroup: null, subGroup: null, subCount: null,
+      symSheet: null, symSheetMask: null, symInput: null, symResults: null,
+      symSheetOpen: false, symPushed: false
     };
 
     global.addEventListener('schemechange', onSchemeChange);
+    global.addEventListener('popstate', onSymPopState);
+    global.addEventListener('keydown', onDocKeydown);
     applyScheme();   // 上次会话切过色：进页面先按存储方案取色再建图
 
     buildShell(root);
@@ -1343,6 +1542,8 @@
     if (!s) return;
     s.alive = false;
     global.removeEventListener('schemechange', onSchemeChange);
+    global.removeEventListener('popstate', onSymPopState);
+    global.removeEventListener('keydown', onDocKeydown);
     if (s.statsTimer) { clearInterval(s.statsTimer); s.statsTimer = null; }
     s.dailyKlines = null;       // 1d 统计数据随实例丢弃（在途 fetch 被 state!==s 守卫挡下）
     s.prevDailyClose = null;
