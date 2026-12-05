@@ -16,10 +16,26 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            def localProps = new Properties()
+            def localPropsFile = rootProject.file('local.properties')
+            if (localPropsFile.exists()) {
+                localPropsFile.withInputStream { localProps.load(it) }
+            }
+            if (localProps['BILAN_STORE_FILE']) {
+                storeFile rootProject.file(localProps['BILAN_STORE_FILE'])
+                storePassword localProps['BILAN_STORE_PASSWORD']
+                keyAlias localProps['BILAN_KEY_ALIAS']
+                keyPassword localProps['BILAN_KEY_PASSWORD']
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.release
         }
     }
     sourceSets.test.resources.srcDir(layout.buildDirectory.dir('generated/alert-test-fixtures'))

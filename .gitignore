@@ -21,3 +21,6 @@ android/android/.idea/
 
 # 本地工具链（JDK/SDK/Gradle/签名密钥，体积大且含私钥，严禁入库；git clean 前先确认本目录）
 .toolchain/
+
+# 正式签名密钥（私钥，严禁入库）
+android/release.keystore

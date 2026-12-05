@@ -1,5 +1,7 @@
 # 币澜 Bilan
 
+[English](README.en.md) | 简体中文
+
 手机优先的加密货币行情查看器（Android APK）。**非官方项目，与 Binance（币安）无任何关联**；行情数据来自币安公开数据接口（binance.vision），本项目只读行情、不提供任何交易功能。
 
 ![License](https://img.shields.io/badge/license-MIT-green)

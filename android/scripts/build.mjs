@@ -26,7 +26,10 @@ if (env.HTTPS_PROXY && !process.argv.includes('--direct')) {
   ].join(' ');
 }
 const test = process.argv.includes('--test');
-const tasks = test ? ':app:compileDebugUnitTestJavaWithJavac :app:assembleDebug' : ':app:assembleDebug';
+const release = process.argv.includes('--release');
+const tasks = release
+  ? ':app:assembleRelease'
+  : (test ? ':app:compileDebugUnitTestJavaWithJavac :app:assembleDebug' : ':app:assembleDebug');
 const gradle = join(cache, 'gradle', 'gradle-8.14.3', 'bin', 'gradle.bat');
 const gradleProject = join(projectDir, 'android');
 // windowsVerbatimArguments 让命令串原样传给 cmd（node 默认会把内层引号转义成 \" 导致 cmd 解析失败）；

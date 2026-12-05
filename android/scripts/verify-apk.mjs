@@ -11,7 +11,8 @@ const cache = process.env.BILAN_TOOLCHAIN || resolve(repoRoot, '.toolchain');
 const [jdk] = await readdir(join(cache, 'jdk'));
 const java = join(cache, 'jdk', jdk, 'bin/java.exe');
 const tools = join(cache, 'sdk/build-tools/36.0.0');
-const apk = join(projectDir, 'android/app/build/outputs/apk/debug/app-debug.apk');
+const release = process.argv.includes('--release');
+const apk = join(projectDir, `android/app/build/outputs/apk/${release ? 'release' : 'debug'}/app-${release ? 'release' : 'debug'}.apk`);
 
 const signature = execFileSync(java, ['-jar', join(tools, 'lib/apksigner.jar'), 'verify', '--verbose', apk], { encoding: 'utf8' });
 console.log(signature.trim());
@@ -49,6 +50,6 @@ console.log('Verified packaged web files and embedded launch configuration.');
 
 const destination = join(projectDir, 'dist');
 await mkdir(destination, { recursive: true });
-const output = join(destination, `Bilan-${version}-debug.apk`);
+const output = join(destination, `Bilan-${version}-${release ? 'release' : 'debug'}.apk`);
 await copyFile(apk, output);
 console.log(output);
