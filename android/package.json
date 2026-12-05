@@ -1,0 +1,17 @@
+﻿{
+  "name": "binance-market-board-android",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "sync": "node scripts/copy-web.mjs && cap sync android",
+    "build": "node scripts/build.mjs",
+    "verify": "node scripts/verify-apk.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.6.3",
+    "@capacitor/core": "8.6.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.3"
+  }
+}

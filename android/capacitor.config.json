@@ -1,0 +1,14 @@
+{
+  "appId": "local.marketboard.binance",
+  "appName": "币澜",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#0b0e11"
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "native",
+      "style": "DARK"
+    }
+  }
+}
