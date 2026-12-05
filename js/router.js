@@ -1,0 +1,116 @@
+'use strict';
+
+/* ========= ROUTE：hash 路由（浏览器专用，无依赖） =========
+ *
+ * 接口：
+ *   ROUTE.register(name, { render, destroy })  注册视图
+ *   ROUTE.go(hash)                             跳转（'#/markets' / '#/kline/BTCUSDT' / ...）
+ *   ROUTE.start()                              注册 hashchange 监听并派发当前 hash
+ *
+ * 路由表：
+ *   #/markets          -> markets
+ *   #/kline/:symbol    -> kline   params.symbol
+ *   #/data/:symbol     -> data    params.symbol
+ *   #/settings         -> settings
+ *   空 / 未知路由      -> markets（markets 未注册时不动，旧页面继续生效）
+ *
+ * 切换视图：先调旧视图 destroy()，再渲染新视图 render(params, root)。
+ * start() 只在当前 hash 命中已注册视图时渲染；无视图注册时不接管页面。
+ */
+
+(function (global) {
+
+  var VIEWS = {};        // name -> { render, destroy }
+  var started = false;
+  var current = null;    // 当前已渲染 { name, params }
+
+  var ROUTE_PATTERNS = [
+    { re: /^\/markets$/, name: 'markets' },
+    { re: /^\/kline\/([A-Za-z0-9_\-]+)$/, name: 'kline', param: 'symbol' },
+    { re: /^\/data\/([A-Za-z0-9_\-]+)$/, name: 'data', param: 'symbol' },
+    { re: /^\/settings$/, name: 'settings' }
+  ];
+
+  function normalizeHash(h) {
+    if (typeof h !== 'string' || h === '' || h === '#' || h === '#/') return '#/markets';
+    return h.charAt(0) === '#' ? h : '#' + h;
+  }
+
+  /* hash -> { name, params }；无法识别返回 null */
+  function parseHash(h) {
+    var path = normalizeHash(h).slice(1);
+    for (var i = 0; i < ROUTE_PATTERNS.length; i++) {
+      var p = ROUTE_PATTERNS[i];
+      var m = path.match(p.re);
+      if (m) {
+        var params = {};
+        if (p.param) params[p.param] = m[1];
+        return { name: p.name, params: params };
+      }
+    }
+    return null;
+  }
+
+  function rootEl() {
+    return document.getElementById('view-root');
+  }
+
+  function dispatch() {
+    var parsed = parseHash(global.location.hash);
+
+    // 未知路由回 markets；markets 未注册时不接管（旧版页面继续生效）
+    if (!parsed || !VIEWS[parsed.name]) {
+      if (VIEWS.markets) {
+        global.location.hash = '#/markets';
+        return;
+      }
+      return;
+    }
+
+    // 目标视图与当前视图相同（含参数），不重复渲染
+    if (current &&
+        current.name === parsed.name &&
+        JSON.stringify(current.params) === JSON.stringify(parsed.params)) {
+      return;
+    }
+
+    // 先销毁旧视图，再渲染新视图
+    if (current && VIEWS[current.name] && typeof VIEWS[current.name].destroy === 'function') {
+      try { VIEWS[current.name].destroy(); } catch (e) { /* 旧视图销毁失败不阻塞新视图 */ }
+    }
+
+    var root = rootEl();
+    if (!root) return; // 无挂载点（理论上不会发生）
+
+    try {
+      VIEWS[parsed.name].render(parsed.params, root);
+      current = parsed;
+    } catch (e) {
+      /* 渲染失败保持页面可用，不抛出 */
+    }
+  }
+
+  function register(name, view) {
+    if (!name || !view || typeof view.render !== 'function') return;
+    VIEWS[name] = { render: view.render, destroy: view.destroy || null };
+  }
+
+  function go(hash) {
+    var target = normalizeHash(hash);
+    if (global.location.hash === target) {
+      dispatch(); // hash 未变化时 hashchange 不触发，手动派发
+    } else {
+      global.location.hash = target; // 触发 hashchange -> dispatch
+    }
+  }
+
+  function start() {
+    if (started) { dispatch(); return; }
+    started = true;
+    global.addEventListener('hashchange', dispatch);
+    dispatch();
+  }
+
+  global.ROUTE = { register: register, go: go, start: start };
+
+})(globalThis);
