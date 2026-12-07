@@ -1,6 +1,6 @@
 # Bilan (币澜)
 
-[简体中文](README.md) | English
+[简体中文](README.md) | [日本語](README.ja.md) | English
 
 A mobile-first cryptocurrency market viewer (Android APK). **Unofficial project — not affiliated with Binance in any way**; market data comes from Binance's public data endpoints (binance.vision). View-only: this project provides no trading functionality.
 
