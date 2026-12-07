@@ -81,6 +81,8 @@
   var CNY_TTL = 60 * 60 * 1000;
   var STATS_MS = 30 * 1000;
   var KL_LIMIT = 500;
+var KL_MAX = 4000;          // 内存中 K 线上限（8 页，防止无限加载）
+var LOAD_OLDER_EDGE = 30;   // 视区左缘距最早 bar ≤ 该值（bar 数）时触发加载上一页
 
   /* 首帧可视跨度（可见 bar 数）：对齐币安 App 各周期默认视区
    *   1m 3h→180 · 5m 12h→144 · 15m 48h→192 · 30m 6d→288 · 1h 4d→96
@@ -1126,6 +1128,12 @@
     s.subMap = {};
     s.subPaneOf = {};
 
+    /* 历史分页：视区滑到左缘时自动拉取更早的 K 线（币安同款行为） */
+    chart.timeScale().subscribeVisibleLogicalRangeChange(function (range) {
+      if (!range) return;
+      if (range.from <= LOAD_OLDER_EDGE && range.to - range.from > 20) loadOlder();
+    });
+
     /* 分时（1m）自动叠加 AVL 均价线；主图指标本身是 AVL/VWAP 时不再重复 */
     var autoAvl = s.interval === '1m' && s.cfg.main !== 'AVL' && s.cfg.main !== 'VWAP';
     if (autoAvl && LightweightCharts.LineSeries) {
@@ -1236,6 +1244,8 @@
         });
       }
       s.candles = candles;
+      s.hasMore = true;
+      s.loadingOlder = false;
 
       applyData();   // 蜡烛 + VOL + 全部激活指标（full setData）
 
@@ -1246,6 +1256,44 @@
       if (state !== s || !s.alive || s.symbol !== sym || s.interval !== itv) return;
       s.phase = 'error';
       paintVeil();
+    });
+  }
+
+  /* 历史分页：以最早一根的 time 为 endTime 拉上一页，前置合并，视区平移保持画面不跳；
+   * 返回不足一页（< KL_LIMIT）即判定到达该交易对历史头部，不再请求。 */
+  function loadOlder() {
+    var s = state;
+    if (!s || !s.alive || s.phase !== 'ready' || s.loadingOlder || !s.hasMore) return;
+    if (s.candles.length >= KL_MAX) { s.hasMore = false; return; }
+    var first = s.candles[0];
+    if (!first) return;
+    var sym = s.symbol, itv = s.interval;
+    s.loadingOlder = true;
+
+    API.fetchKlines(sym, itv, KL_LIMIT, null, first.time * 1000 - 1).then(function (data) {
+      if (state !== s || !s.alive || s.symbol !== sym || s.interval !== itv) return;
+      s.loadingOlder = false;
+      var bars = data.candles, vols = data.volumes;
+      var older = [];
+      for (var i = 0; i < bars.length; i++) {
+        if (bars[i].time >= first.time) continue;
+        older.push({
+          time: bars[i].time,
+          open: bars[i].open, high: bars[i].high, low: bars[i].low, close: bars[i].close,
+          volume: vols[i] ? vols[i].value : 0
+        });
+      }
+      if (older.length < KL_LIMIT) s.hasMore = false;   // 不足一页 = 已到历史头部
+      if (!older.length) return;
+
+      var range = null;
+      try { range = s.chart.timeScale().getVisibleLogicalRange(); } catch (e) { range = null; }
+      s.candles = older.concat(s.candles);
+      if (range) s.keepRange = { from: range.from + older.length, to: range.to + older.length };
+      applyData();   // keepRange 恢复 = 平移后的原视窗
+    }).catch(function () {
+      if (state !== s || !s.alive) return;
+      s.loadingOlder = false;
     });
   }
 
@@ -1265,6 +1313,8 @@
     removeChart();
     s.candles = [];
     s.keepRange = null;   // 切周期数据全换，恢复首帧默认跨度语义
+    s.hasMore = true;
+    s.loadingOlder = false;
     s.phase = 'loading';
     s.lastPrice = null;
     s.t24 = null;
@@ -1378,6 +1428,7 @@
       pchgEls: null, dailyKlines: null, prevDailyClose: null,
       cfg: readCfg(),
       keepRange: null,
+      hasMore: true, loadingOlder: false,
       chart: null, candleSeries: null, volSeries: null, vwapSeries: null,
       mainSeries: [], subMap: {}, subPaneOf: {}, subLegendRows: [],
       ro: null,
