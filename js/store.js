@@ -19,9 +19,10 @@
 
 (function (global) {
 
-  var KEYS = ['watchlist', 'indicatorCfg', 'colorScheme', 'lastSymbol', 'dataSymbol'];
+  var KEYS = ['watchlist', 'indicatorCfg', 'colorScheme', 'lastSymbol', 'dataSymbol', 'appearance'];
 
   var DEFAULTS = {
+    appearance: 'glass',
     watchlist: ['BTCUSDT', 'ETHUSDT', 'BNBUSDT'],
     indicatorCfg: { main: 'MA', subs: ['VOL'] },
     colorScheme: 'red-up',

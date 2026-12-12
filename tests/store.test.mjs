@@ -20,6 +20,19 @@ class BrokenStorage {
   removeItem() { throw new Error('denied'); }
 }
 
+test('appearance is independent of existing market preferences', () => {
+  STORE._backend = new MapStorage();
+  STORE.set('colorScheme', 'green-up');
+  STORE.set('watchlist', ['ETHUSDT']);
+  assert.equal(STORE.get('appearance'), 'glass');
+  STORE.set('appearance', 'classic');
+  assert.equal(STORE.get('appearance'), 'classic');
+  assert.equal(STORE.get('colorScheme'), 'green-up');
+  assert.deepEqual(STORE.get('watchlist'), ['ETHUSDT']);
+  STORE.reset();
+  assert.equal(STORE.get('appearance'), 'glass');
+});
+
 test('set/get round-trip via injected backend', () => {
   const backend = new MapStorage();
   STORE._backend = backend;

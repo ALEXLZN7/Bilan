@@ -133,6 +133,22 @@
     wrap.appendChild(top);
 
     var body = el('div', 'st-body');
+    var appearance = el('section', 'st-sec');
+    appearance.appendChild(el('div', 'st-sec-title', '外观'));
+    var choices = el('div', 'st-appearance');
+    ['glass', 'classic'].forEach(function (mode) {
+      var choice = el('button', 'st-row', mode === 'glass' ? '液态玻璃' : '经典深色');
+      choice.type = 'button';
+      choice.setAttribute('aria-pressed', document.documentElement.dataset.appearance === mode);
+      choice.addEventListener('click', function () {
+        STORE.set('appearance', mode);
+        global.GLASS.apply(mode);
+        for (var item of choices.children) item.setAttribute('aria-pressed', item === choice);
+      });
+      choices.appendChild(choice);
+    });
+    appearance.appendChild(choices);
+    body.appendChild(appearance);
 
     /* ① 涨跌色 */
     var secColor = el('section', 'st-sec');
@@ -397,6 +413,7 @@
     /* 二次确认：清 STORE 键 + 各视图自建缓存键，重载回默认态 */
     if (s.confirmTimer) { global.clearTimeout(s.confirmTimer); s.confirmTimer = null; }
     if (STORE && typeof STORE.reset === 'function') STORE.reset();
+    global.GLASS.apply(STORE.get('appearance'));
     clearSelfCache();
     try { global.location.reload(); } catch (e) { /* 受限环境：留在本页 */ }
   }
