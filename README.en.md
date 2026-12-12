@@ -8,6 +8,7 @@ A mobile-first cryptocurrency market viewer (Android APK). **Unofficial project 
 
 ## Features
 
+- **Liquid glass appearance**: enabled by default, with local WebGL2 refraction on navigation, K-line interval controls and the alert-save button; switch back to Classic Dark in Settings, with CSS fallback when WebGL2 is unavailable
 - **Markets**: watchlist / full spot market list, live prices (WebSocket push), 24h change & volume, search across all USDT pairs
 - **K-line**: 11 intervals (line, 5m … 1w); overlays MA / EMA / BOLL / SAR / average price; sub-panes VOL / MACD / RSI / KDJ / OBV / WR / StochRSI / ATR / CCI (computed locally); period change stats (today → 1 year)
 - **Data**: long/short & taker-buy data (auto-degrades to a spot-based metric when the futures API is unreachable), watchlist quick-switcher
