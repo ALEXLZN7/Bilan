@@ -8,7 +8,7 @@ const repoRoot = resolve(scriptDir, '../..');
 const source = resolve(process.env.MARKET_BOARD_WEB_SOURCE || repoRoot);
 const output = fileURLToPath(new URL('../www/', import.meta.url));
 const files = [
-  'css/glass.css', 'js/glass.js',
+  'css/glass.css', 'js/glass.js', 'js/glass-renderer.js',
   'index.html', 'style.css', 'manifest.webmanifest',
   'lightweight-charts.standalone.production.js',
   'licenses/Lightweight-Charts-LICENSE.txt', 'licenses/Lightweight-Charts-NOTICE.txt',

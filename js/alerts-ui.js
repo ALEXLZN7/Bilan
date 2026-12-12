@@ -89,9 +89,10 @@
       } finally { save.disabled = false; }
     });
     dialog.append(head, form);
-    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    dialog.addEventListener('close', () => { dialog.remove(); global.GLASS.refresh(); }, { once: true });
     host.append(dialog);
     dialog.showModal();
+    global.GLASS.refresh();
     return () => { if (dialog.open) dialog.close(); };
   }
 

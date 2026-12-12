@@ -41,6 +41,7 @@
       if (button.dataset.view === view) button.setAttribute('aria-current', 'page');
       else button.removeAttribute('aria-current');
     });
+    global.GLASS.refresh();
   }
 
   /* 启动即应用持久化的涨跌色方案（唯一定义在 settings.js 的 ColorScheme）：

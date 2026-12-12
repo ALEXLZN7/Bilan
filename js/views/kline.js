@@ -417,6 +417,7 @@ var LOAD_OLDER_EDGE = 30;   // 视区左缘距最早 bar ≤ 该值（bar 数）
       s.moreBtn.innerHTML = (ITV_LABEL[s.interval] || s.interval) + '<span class="kl-caret">▾</span>';
       s.moreBtn.classList.add('active');
     }
+    global.GLASS.refresh();
   }
 
   function toggleMore() {
